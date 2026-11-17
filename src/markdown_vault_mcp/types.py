@@ -238,6 +238,15 @@ class WriteResult:
         etag: Etag of the file as written, in the same form :meth:`read`
             returns, so the caller can pass it as ``if_match`` to the next
             write without re-reading.
+        commit: The id of the commit the write made (push-on-write only;
+            local until *pushed* is ``True``).  ``None`` when no commit was
+            made or the commit runs in the background (Agora Plan 234).
+        diff: Over an existing note, the unified diff of what changed
+            (``""`` when nothing did).  ``None`` for a new note and for
+            attachments.
+        lines: The first and last line of the change in the new text,
+            ``{"first": n, "last": n}``; for a new note, its whole range.
+        diff_truncated: ``{"shown": n, "total": n}`` when *diff* was cut.
     """
 
     path: str
@@ -245,6 +254,10 @@ class WriteResult:
     pushed: bool | None = None
     push_error: str | None = None
     etag: str | None = None
+    commit: str | None = None
+    diff: str | None = None
+    lines: dict[str, int] | None = None
+    diff_truncated: dict[str, int] | None = None
 
 
 @dataclass
@@ -260,6 +273,11 @@ class EditResult:
         etag: Etag of the file after the edit, in the same form :meth:`read`
             returns, so the caller can pass it as ``if_match`` to the next
             edit without re-reading.
+        commit: As :attr:`WriteResult.commit`.
+        diff: The unified diff of what the edit changed, from the text on
+            disk before and after it (Agora Plan 234).
+        lines: As :attr:`WriteResult.lines`.
+        diff_truncated: As :attr:`WriteResult.diff_truncated`.
     """
 
     path: str
@@ -268,6 +286,10 @@ class EditResult:
     pushed: bool | None = None
     push_error: str | None = None
     etag: str | None = None
+    commit: str | None = None
+    diff: str | None = None
+    lines: dict[str, int] | None = None
+    diff_truncated: dict[str, int] | None = None
 
 
 @dataclass

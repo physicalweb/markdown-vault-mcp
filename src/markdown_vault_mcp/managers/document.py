@@ -50,6 +50,7 @@ from markdown_vault_mcp.utils.links import (
 from markdown_vault_mcp.utils.links import (
     compute_new_raw_target as _compute_new_raw_target,
 )
+from markdown_vault_mcp.utils.readback import readback
 from markdown_vault_mcp.utils.text import (
     build_position_map as _build_position_map,
 )
@@ -178,6 +179,11 @@ def _bounded_names(names: list[str]) -> str:
     listing = ", ".join(shown)
     rest = len(names) - len(shown)
     return listing + (f" (+{rest} more; headings_only=true lists all)" if rest else "")
+
+
+def _disk_text(abs_path: Path) -> str:
+    """A note's text exactly as on disk (no newline translation), for a diff."""
+    return abs_path.read_bytes().decode("utf-8", errors="replace")
 
 
 def _opens_with(heading: str, query: str) -> bool:
@@ -986,6 +992,8 @@ class DocumentManager:
                         path, expected=if_match, actual=current_hash
                     )
             created = not abs_path.is_file()
+            # The read-back's "before" is the bytes on disk (Plan 234).
+            on_disk = None if created else _disk_text(abs_path)
 
             abs_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1026,7 +1034,12 @@ class DocumentManager:
             self._fts.resolve_vault_wikilinks()
             self._on_vector_update(note)
 
-            result = WriteResult(path=path, created=created, etag=note.content_hash)
+            result = WriteResult(
+                path=path,
+                created=created,
+                etag=note.content_hash,
+                **readback(path, on_disk, file_content),
+            )
 
         self._on_write_callback(abs_path, file_content, "write")
         return result
@@ -1213,6 +1226,7 @@ class DocumentManager:
                     )
 
             file_content = abs_path.read_text(encoding="utf-8")
+            on_disk = _disk_text(abs_path)
 
             if has_lines:
                 assert line_start is not None and line_end is not None
@@ -1260,6 +1274,7 @@ class DocumentManager:
             replacements=1,
             match_type=match_type,
             etag=note.content_hash,
+            **readback(path, on_disk, new_content),
         )
 
     def _edit_with_lines(

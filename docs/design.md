@@ -669,6 +669,8 @@ class WriteResult:
     path: str
     created: bool                     # True if new file, False if overwrite
     etag: str | None = None           # etag of the file as written (same as read)
+    # pushed / push_error (push-on-write), then the read-back: commit,
+    # diff (over an existing note), lines, diff_truncated (when cut)
 
 @dataclass
 class EditResult:
@@ -677,6 +679,8 @@ class EditResult:
     replacements: int                 # always 1 (enforced by edit semantics)
     match_type: str = "exact"         # "exact" or "normalized"
     etag: str | None = None           # etag after the edit (same as read)
+    # pushed / push_error (push-on-write), then the read-back: commit,
+    # diff (unified, from the text on disk), lines, diff_truncated (when cut)
 
 @dataclass
 class DeleteResult:
