@@ -1469,8 +1469,10 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 into markdown).
 
         Returns:
-            Dict with path (str) and created (bool — true if new file,
-            false if overwrite).  When the server pushes on write, also
+            Dict with path (str), created (bool — true if new file,
+            false if overwrite), and etag (SHA-256 hex str of the file as
+            written; pass it as 'if_match' to the next write or edit
+            without re-reading).  When the server pushes on write, also
             pushed (bool — true once the write is in the shared repository;
             false means it is saved and committed here but not yet shared,
             and is retried) and push_error (str or null — why not).
@@ -1587,6 +1589,9 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
             - **match_type** (str): ``'exact'`` or ``'normalized'``.
             - **pushed** / **push_error**: as for ``write`` (set when the
               server pushes on write).
+            - **etag** (str): SHA-256 hex of the file after the edit, the
+              same value 'read' would return; pass it as 'if_match' to the
+              next edit without re-reading.
 
         Raises:
             ValueError: If parameter combination is invalid, or line

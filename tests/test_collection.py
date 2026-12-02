@@ -1623,6 +1623,62 @@ class TestRename:
 # ---------------------------------------------------------------------------
 
 
+class TestWriteReturnsEtag:
+    """write(), edit() and write_attachment() return the post-write etag.
+
+    The returned etag is the value a subsequent :meth:`read` would return, so
+    a caller can chain ``if_match`` across several edits without re-reading.
+    """
+
+    def test_edit_returns_etag_matching_read(
+        self, writable: Collection, vault_path: Path
+    ) -> None:
+        result = writable.edit("simple.md", "Simple Document", "Updated Document")
+
+        assert result.etag == writable.read("simple.md").etag
+        assert result.etag == compute_file_hash(vault_path / "simple.md")
+
+    def test_edit_line_range_returns_etag(self, writable: Collection) -> None:
+        result = writable.edit(
+            "simple.md", new_text="# Replaced\n", line_start=1, line_end=1
+        )
+
+        assert result.etag == writable.read("simple.md").etag
+
+    def test_edit_etag_arms_next_edit(self, writable: Collection) -> None:
+        """Chained edits stay armed using only each edit's returned etag."""
+        etag = writable.read("simple.md").etag
+        first = writable.edit(
+            "simple.md", "Simple Document", "Updated Document", if_match=etag
+        )
+        assert first.etag != etag
+        second = writable.edit(
+            "simple.md", "Updated Document", "Twice Updated", if_match=first.etag
+        )
+        assert second.etag == writable.read("simple.md").etag
+
+    def test_stale_etag_after_edit_is_rejected(self, writable: Collection) -> None:
+        """The pre-edit etag no longer arms a write once the file changed."""
+        etag = writable.read("simple.md").etag
+        writable.edit("simple.md", "Simple Document", "Updated Document")
+        with pytest.raises(ConcurrentModificationError):
+            writable.edit("simple.md", "Updated Document", "X", if_match=etag)
+
+    def test_write_returns_etag_matching_read(self, writable: Collection) -> None:
+        created = writable.write("etag_new.md", "# New\n", frontmatter={"a": 1})
+        assert created.etag == writable.read("etag_new.md").etag
+
+        overwritten = writable.write("etag_new.md", "# Again\n", if_match=created.etag)
+        assert overwritten.etag == writable.read("etag_new.md").etag
+        assert overwritten.etag != created.etag
+
+    def test_write_attachment_returns_etag_matching_read(
+        self, writable: Collection
+    ) -> None:
+        result = writable.write_attachment("diagram.png", b"\x89PNG\r\n\x1a\n")
+        assert result.etag == writable.read_attachment("diagram.png").etag
+
+
 class TestConcurrentWrites:
     def test_concurrent_writes(self, writable: Collection, vault_path: Path) -> None:
         """10 simultaneous write() calls to distinct paths all succeed.

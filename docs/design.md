@@ -668,6 +668,7 @@ class WriteResult:
     """Result of a write operation."""
     path: str
     created: bool                     # True if new file, False if overwrite
+    etag: str | None = None           # etag of the file as written (same as read)
 
 @dataclass
 class EditResult:
@@ -675,6 +676,7 @@ class EditResult:
     path: str
     replacements: int                 # always 1 (enforced by edit semantics)
     match_type: str = "exact"         # "exact" or "normalized"
+    etag: str | None = None           # etag after the edit (same as read)
 
 @dataclass
 class DeleteResult:

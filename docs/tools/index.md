@@ -254,7 +254,9 @@ LLM's own output budget.  The `content_base64` parameter (binary) inflates
 by ~33%; for files >100 KB use [`create_upload_link`](#create_upload_link)
 instead — bytes flow over plain HTTP, not through MCP context.
 
-**Returns:** `{"path": "Journal/note.md", "created": true}`
+**Returns:** `{"path": "Journal/note.md", "created": true, "etag": "3f2a…"}`
+
+`etag` is the file's etag as written — the same value `read` would return — so it can be passed as `if_match` to the next `write` or `edit` without re-reading.
 
 !!! warning
     `write` replaces the entire file — use `edit` for targeted changes to existing documents.
@@ -278,9 +280,11 @@ Make a targeted text replacement in an existing document. Supports three modes:
 | `line_start` | integer | Conditional | First line to replace (1-based, inclusive). Required with `line_end` |
 | `line_end` | integer | Conditional | Last line to replace (1-based, inclusive). Required with `line_start` |
 
-**Returns:** `{"path": "Journal/note.md", "replacements": 1, "match_type": "exact"}`
+**Returns:** `{"path": "Journal/note.md", "replacements": 1, "match_type": "exact", "etag": "3f2a…"}`
 
 `match_type` is `"exact"` when the text matched byte-for-byte, or `"normalized"` when it matched after Unicode/whitespace normalization.
+
+`etag` is the file's etag after the edit — the same value `read` would return — so several edits can be chained under `if_match` without re-reading between them.
 
 !!! tip "Usage pattern"
     Always call `read` first to get the exact current text and line numbers. For small edits, use `old_text` (exact match). For large block replacements, use `line_start`/`line_end` with the line numbers shown by `read`. Frontmatter can be edited — `old_text` may span the YAML block.

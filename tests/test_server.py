@@ -2374,6 +2374,57 @@ class TestIfMatchParameter:
         assert result.isError is True
 
 
+class TestWriteToolsReturnEtag:
+    """write and edit tools return the post-write etag, as read returns it."""
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_edit_returns_etag_that_arms_next_edit(self) -> None:
+        server = make_server()
+        async with Client(server) as client:
+            read = (await client.call_tool("read", {"path": "simple.md"})).data
+            first = (
+                await client.call_tool(
+                    "edit",
+                    {
+                        "path": "simple.md",
+                        "old_text": "Simple Document",
+                        "new_text": "Updated Document",
+                        "if_match": read["etag"],
+                    },
+                )
+            ).data
+            assert set(first) == {"path", "replacements", "match_type", "etag"}
+            reread = (await client.call_tool("read", {"path": "simple.md"})).data
+            assert first["etag"] == reread["etag"]
+            assert first["etag"] != read["etag"]
+
+            second = (
+                await client.call_tool(
+                    "edit",
+                    {
+                        "path": "simple.md",
+                        "old_text": "Updated Document",
+                        "new_text": "Twice Updated",
+                        "if_match": first["etag"],
+                    },
+                )
+            ).data
+            assert second["replacements"] == 1
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_write_returns_etag_matching_read(self) -> None:
+        server = make_server()
+        async with Client(server) as client:
+            written = (
+                await client.call_tool(
+                    "write", {"path": "etag_note.md", "content": "# N\n"}
+                )
+            ).data
+            assert set(written) == {"path", "created", "etag"}
+            read = (await client.call_tool("read", {"path": "etag_note.md"})).data
+            assert written["etag"] == read["etag"]
+
+
 # ---------------------------------------------------------------------------
 # Lifespan: auto-build embeddings on startup
 # ---------------------------------------------------------------------------

@@ -235,12 +235,16 @@ class WriteResult:
             remote; ``False`` when it is saved and committed here but not yet
             pushed (see *push_error*; it is retried).  ``None`` otherwise.
         push_error: Why the push failed, when *pushed* is ``False``.
+        etag: Etag of the file as written, in the same form :meth:`read`
+            returns, so the caller can pass it as ``if_match`` to the next
+            write without re-reading.
     """
 
     path: str
     created: bool
     pushed: bool | None = None
     push_error: str | None = None
+    etag: str | None = None
 
 
 @dataclass
@@ -253,6 +257,9 @@ class EditResult:
         match_type: How the replacement was found: ``"exact"`` (verbatim match) or ``"normalized"`` (whitespace-normalised match).
         pushed: As :attr:`WriteResult.pushed`.
         push_error: As :attr:`WriteResult.push_error`.
+        etag: Etag of the file after the edit, in the same form :meth:`read`
+            returns, so the caller can pass it as ``if_match`` to the next
+            edit without re-reading.
     """
 
     path: str
@@ -260,6 +267,7 @@ class EditResult:
     match_type: str = "exact"
     pushed: bool | None = None
     push_error: str | None = None
+    etag: str | None = None
 
 
 @dataclass
