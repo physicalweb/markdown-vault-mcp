@@ -1287,8 +1287,10 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 Omit to write unconditionally.
 
         Returns:
-            Dict with path (str) and created (bool — true if new file,
-            false if overwrite).
+            Dict with path (str), created (bool — true if new file,
+            false if overwrite), and etag (SHA-256 hex str of the file as
+            written; pass it as 'if_match' to the next write or edit
+            without re-reading).
 
         Supports split (write several new notes from one source) and merge
         (extend an existing note with content from another) when composed with
@@ -1374,6 +1376,9 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
             - **path** (str): path of the edited document.
             - **replacements** (int): always 1.
             - **match_type** (str): ``'exact'`` or ``'normalized'``.
+            - **etag** (str): SHA-256 hex of the file after the edit, the
+              same value 'read' would return; pass it as 'if_match' to the
+              next edit without re-reading.
 
         Raises:
             ValueError: If parameter combination is invalid, or line

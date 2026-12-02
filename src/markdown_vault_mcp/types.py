@@ -231,10 +231,14 @@ class WriteResult:
     Attributes:
         path: Relative path of the document that was written.
         created: ``True`` if the document was newly created; ``False`` if overwritten.
+        etag: Etag of the file as written, in the same form :meth:`read`
+            returns, so the caller can pass it as ``if_match`` to the next
+            write without re-reading.
     """
 
     path: str
     created: bool
+    etag: str | None = None
 
 
 @dataclass
@@ -245,11 +249,15 @@ class EditResult:
         path: Relative path of the document that was edited.
         replacements: Number of text replacements made (always 1 for exact match).
         match_type: How the replacement was found: ``"exact"`` (verbatim match) or ``"normalized"`` (whitespace-normalised match).
+        etag: Etag of the file after the edit, in the same form :meth:`read`
+            returns, so the caller can pass it as ``if_match`` to the next
+            edit without re-reading.
     """
 
     path: str
     replacements: int
     match_type: str = "exact"
+    etag: str | None = None
 
 
 @dataclass

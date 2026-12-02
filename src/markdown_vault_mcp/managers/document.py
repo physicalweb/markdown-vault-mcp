@@ -530,7 +530,7 @@ class DocumentManager:
             self._fts.resolve_vault_wikilinks()
             self._on_vector_update(note)
 
-            result = WriteResult(path=path, created=created)
+            result = WriteResult(path=path, created=created, etag=note.content_hash)
 
         self._on_write_callback(abs_path, file_content, "write")
         return result
@@ -620,7 +620,7 @@ class DocumentManager:
             except Exception:
                 Path(tmp_name).unlink(missing_ok=True)
                 raise
-            result = WriteResult(path=path, created=created)
+            result = WriteResult(path=path, created=created, etag=compute_etag(content))
 
         self._on_write_callback(abs_path, "", "write")
         return result
@@ -754,7 +754,12 @@ class DocumentManager:
             self._on_vector_update(note)
 
         self._on_write_callback(abs_path, new_content, "edit")
-        return EditResult(path=path, replacements=1, match_type=match_type)
+        return EditResult(
+            path=path,
+            replacements=1,
+            match_type=match_type,
+            etag=note.content_hash,
+        )
 
     def _edit_with_lines(
         self,
