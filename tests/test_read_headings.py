@@ -640,3 +640,26 @@ def test_headings_only_on_a_non_utf8_note_says_so(tmp_path):
     _, mgr = _mgr(tmp_path, {})
     with pytest.raises(ValueError, match="not UTF-8"):
         mgr.headings("bad.md")
+
+
+def test_a_sub_heading_ending_a_size_split_first_fragment_counts_as_returned(tmp_path):
+    """Re-review of 629b480: a first fragment cut for size drops the blank lines after the heading, so its
+    span is anchored on its content's first line; an H5 on its last line was returned and is not named."""
+    body = (
+        "# Doc\n" + "\n".join(["intro"] * 12) + "\n"
+        "## 6. Parent\n\n"
+        + _words("pre", 40)
+        + "\n##### Fifth\n\n"
+        + _words("post", 40)
+        + "\n"
+        "### 6.1 One\n" + _words("one", 30) + "\n"
+        "## 7. Later\n" + "\n".join(["later body"] * 12) + "\n"
+    )
+    fts, mgr = _mgr(tmp_path, {"a.md": body}, max_chunk_words=60)
+    chunks = fts.get_section_chunks("a.md", "6. Parent")
+    assert len(chunks) > 1 and chunks[0]["content"].rstrip().endswith("##### Fifth"), (
+        "the fixture must end fragment 1 on the H5"
+    )
+    nc = mgr.read("a.md", section="6. Parent")
+    assert "1 sub-section(s) under it not returned" in nc.content
+    assert nc.content.endswith("for each: '6.1 One']")

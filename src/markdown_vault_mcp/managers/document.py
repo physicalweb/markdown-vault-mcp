@@ -718,15 +718,23 @@ class DocumentManager:
             return []
         end = section_end(heads, h, len(lines))
         # Returned by LINE, never by text: a sub-heading repeated in the returned text is not the one
-        # left out (review of 6c93140). The section's first chunk starts on its heading line and holds
-        # the lines after it; a continuation starts on its own first body line (scanner._budget_split).
+        # left out (review of 6c93140). A continuation starts on its own first body line
+        # (scanner._budget_split). The section's first chunk starts on its heading line, but its content
+        # need not start on the next line: a first fragment cut for size drops the blank lines after the
+        # heading (re-review of 629b480). So it is anchored on its content's first line.
         spans = []
         for i, c in enumerate(served):
             start = c.get("start_line")
             if not isinstance(start, int):
                 return []
-            offset = 1 if i == 0 else 0
-            spans.append((start, start + offset + len(c["content"].splitlines())))
+            content = c["content"].splitlines()
+            at = start
+            if i == 0:
+                at = start + 1
+                if content and content[0].strip():
+                    while at < end and lines[at] != content[0] and not lines[at].strip():
+                        at += 1
+            spans.append((at, at + len(content)))
         return [
             o.text
             for o in heads
