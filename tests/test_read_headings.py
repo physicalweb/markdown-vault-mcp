@@ -574,3 +574,69 @@ def test_attachment_not_found_says_how_to_look_it_up(tmp_path):
     with pytest.raises(DocumentNotFoundError) as excinfo:
         mgr.delete("missing.pdf")
     assert "list_documents(include_attachments=True)" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# Review of 6c93140: a repeated child heading, the closing line's bound, a non-UTF-8 note
+# ---------------------------------------------------------------------------
+
+
+def test_a_repeated_child_heading_does_not_hide_an_omission(tmp_path):
+    """A sub-heading counts as returned by its LINE, not its text: '#### Notes' in the preamble is not the later one."""
+    body = (
+        "# Doc\n" + "\n".join(["intro"] * 12) + "\n"
+        "## 6. Parent\nPRE\n#### Notes\npre notes\n"
+        "### 6.1 One\n" + _words("one", 250) + "\n#### Notes\nlater notes\n"
+        "### 6.2 Two\n" + _words("two", 250) + "\n"
+        "## 7. Later\n" + "\n".join(["later body"] * 12) + "\n"
+    )
+    _, mgr = _mgr(tmp_path, {"a.md": body})
+    nc = mgr.read("a.md", section="6. Parent")
+    assert "pre notes" in nc.content
+    assert "later notes" not in nc.content
+    assert "3 sub-section(s) under it not returned" in nc.content
+    assert "'6.1 One', 'Notes', '6.2 Two'" in nc.content
+
+
+def _many_children(n: int) -> str:
+    body = "# Big title\n" + "\n".join(["intro"] * 12) + "\n"
+    for i in range(n):
+        body += (
+            f"## {i}. A child section with a fairly long descriptive heading number {i}\n"
+            + _words(f"c{i}x", 60)
+            + "\n"
+        )
+    return body
+
+
+def test_the_held_apart_line_is_bounded(tmp_path):
+    """An H1 whose H2s are chunks of their own names at most 8 sub-headings in at most ~600 characters."""
+    _, mgr = _mgr(tmp_path, {"a.md": _many_children(40)}, max_chunk_words=100)
+    nc = mgr.read("a.md", section="Big title")
+    line = nc.content[nc.content.index("[section 'Big title':") :]
+    assert "40 sub-section(s) under it not returned" in line
+    assert "(+32 more; headings_only=true lists all)" in line
+    listed = line[
+        line.index("for each: ") + len("for each: ") : line.index(" (+32 more")
+    ]
+    assert len(listed) <= 600
+    assert len(line) <= 800
+
+
+def test_the_held_apart_line_names_fewer_when_names_are_long(tmp_path):
+    body = "# T\n" + "\n".join(["intro"] * 12) + "\n"
+    for i in range(5):
+        body += f"## {i} " + "long " * 60 + "\n" + _words(f"c{i}x", 60) + "\n"
+    _, mgr = _mgr(tmp_path, {"a.md": body}, max_chunk_words=100)
+    nc = mgr.read("a.md", section="T")
+    line = nc.content[nc.content.index("[section 'T':") :]
+    assert "5 sub-section(s)" in line
+    assert "more; headings_only=true lists all)" in line
+    assert len(line) <= 800
+
+
+def test_headings_only_on_a_non_utf8_note_says_so(tmp_path):
+    (tmp_path / "bad.md").write_bytes(b"# T\n\xff\xfe broken\n")
+    _, mgr = _mgr(tmp_path, {})
+    with pytest.raises(ValueError, match="not UTF-8"):
+        mgr.headings("bad.md")

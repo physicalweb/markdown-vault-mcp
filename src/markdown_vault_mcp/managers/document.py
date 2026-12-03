@@ -138,6 +138,27 @@ def _heading_listing(headings: list[str]) -> str:
     )
 
 
+# AGO-1085's closing line rides reads that work, so its cost is bounded (review of 6c93140): at most
+# this many sub-headings, in at most this many characters, then a count and where the whole list is.
+_HELD_APART_NAMES = 8
+_HELD_APART_CHARS = 600
+
+
+def _bounded_names(names: list[str]) -> str:
+    """List *names* by repr, at most ``_HELD_APART_NAMES`` of them in ``_HELD_APART_CHARS``, then "+K more"."""
+    shown: list[str] = []
+    used = 0
+    for name in names[:_HELD_APART_NAMES]:
+        item = repr(name) if shown else repr(_opening(name, _HELD_APART_CHARS - 4))
+        if shown and used + 2 + len(item) > _HELD_APART_CHARS:
+            break
+        shown.append(item)
+        used += len(item) + (2 if len(shown) > 1 else 0)
+    listing = ", ".join(shown)
+    rest = len(names) - len(shown)
+    return listing + (f" (+{rest} more; headings_only=true lists all)" if rest else "")
+
+
 def _opens_with(heading: str, query: str) -> bool:
     """True when whitespace-collapsed *heading* starts with *query* and the match ends on a word."""
     norm = " ".join(heading.split())
@@ -388,7 +409,9 @@ class DocumentManager:
             etag=etag,
         )
 
-    def _continuations(self, path: str, rest: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None]:
+    def _continuations(
+        self, path: str, rest: list[dict[str, Any]], body_lines: list[str] | None = None
+    ) -> tuple[list[dict[str, Any]], str | None]:
         """Of the same-heading chunks after the first, return the leading run that continues the section.
 
         A chunk that begins a new section sits on a heading line with the section's own title and level;
@@ -401,7 +424,8 @@ class DocumentManager:
         ``None`` when every chunk was kept.
         """
         try:
-            body_lines = fm.loads((self._source_dir / path).read_text(encoding="utf-8")).content.splitlines()
+            if body_lines is None:
+                body_lines = fm.loads((self._source_dir / path).read_text(encoding="utf-8")).content.splitlines()
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             logger.warning("read(%s, section=): could not re-read the file to place chunks — %s", path, exc)
             return [], "the file could not be re-read to tell them from a later section with the same title"
@@ -478,7 +502,14 @@ class DocumentManager:
         if not abs_path.is_file():
             return None
         raw = abs_path.read_bytes()
-        found = headings_of(body_lines(raw.decode("utf-8")))
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                f"Document {path!r} is not UTF-8 text (byte {exc.start}), so its headings cannot be read. "
+                f"Nothing was read. Next: read({path!r}) to see what is there."
+            ) from exc
+        found = headings_of(body_lines(text))
         return {
             "path": path,
             "headings": [{"heading": h.text, "level": h.level} for h in found],
@@ -608,7 +639,7 @@ class DocumentManager:
             # Keep only the chunks that CONTINUE the first section: a chunk starting on a heading line
             # is a new section that repeats the title (first-occurrence semantics stay), a chunk starting
             # on a body line is the chunker's split of the same section (AGO-560).
-            kept, left_out_reason = self._continuations(path, chunks[1:])
+            kept, left_out_reason = self._continuations(path, chunks[1:], lines)
             left_out = len(chunks) - 1 - len(kept)
             chunks = [chunks[0], *kept]
         else:
@@ -656,7 +687,7 @@ class DocumentManager:
             parts.append(
                 f"[section {section_row['heading']!r}: {len(apart)} sub-section(s) under it not returned "
                 f"— the index holds them apart; read({path!r}, section=...) for each: "
-                + _heading_listing(apart)
+                + _bounded_names(apart)
                 + "]"
             )
         return NoteContent(
@@ -686,11 +717,20 @@ class DocumentManager:
         if h is None:  # the index is behind the file here: nothing to compare against
             return []
         end = section_end(heads, h, len(lines))
-        served_lines = {ln.rstrip() for c in served for ln in c["content"].splitlines()}
+        # Returned by LINE, never by text: a sub-heading repeated in the returned text is not the one
+        # left out (review of 6c93140). The section's first chunk starts on its heading line and holds
+        # the lines after it; a continuation starts on its own first body line (scanner._budget_split).
+        spans = []
+        for i, c in enumerate(served):
+            start = c.get("start_line")
+            if not isinstance(start, int):
+                return []
+            offset = 1 if i == 0 else 0
+            spans.append((start, start + offset + len(c["content"].splitlines())))
         return [
             o.text
             for o in heads
-            if h.line < o.line < end and o.level > h.level and lines[o.line].rstrip() not in served_lines
+            if h.line < o.line < end and o.level > h.level and not any(a <= o.line < b for a, b in spans)
         ]
 
     def _file_section(
