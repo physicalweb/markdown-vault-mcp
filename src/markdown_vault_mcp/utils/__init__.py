@@ -10,6 +10,8 @@ from markdown_vault_mcp.types import DEFAULT_ATTACHMENT_EXTENSIONS
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.utils.fts import fts_row_to_note_info
 from markdown_vault_mcp.utils.links import (
     apply_link_replacement,
@@ -21,6 +23,42 @@ from markdown_vault_mcp.utils.text import (
     find_closest_match,
     normalize_text,
 )
+
+# AGO-854 (D-22, D-34-D-36, D-45, D-46): an attachment is not in the notes index, so its miss names
+# where to look rather than candidates.
+ATTACHMENT_NOT_FOUND_HINT = (
+    " Paths are relative to the collection root and case-sensitive — look the path up with "
+    "list_documents(include_attachments=True)."
+)
+
+
+def missing_path_hint(fts: FTSIndex, path: str) -> str:
+    """Say where a document named by a path that is not in the index might be (AGO-189 defect 4).
+
+    A wrong path ("design/x.md" for "docs/design/x.md") and a missing document used to read
+    alike, so a read that missed on the path read as evidence the document does not exist. This
+    names the indexed documents the path plausibly meant: those whose path ends with it, then
+    those with the same file name. With none, it says how paths are written. Miss path only.
+    Every tool's document-not-found carries it (AGO-854).
+    """
+    wanted = path.strip().lstrip("/")
+    name = posixpath.basename(wanted).lower()
+    indexed = [row["path"] for row in fts.list_notes()]
+    suffix = [
+        p for p in indexed if p.endswith("/" + wanted) or p.lower() == wanted.lower()
+    ]
+    same_name = [
+        p for p in indexed if posixpath.basename(p).lower() == name and p not in suffix
+    ]
+    candidates = suffix + same_name
+    if not candidates:
+        return (
+            " Paths are relative to the collection root and case-sensitive — look the path up "
+            "with search or list_documents."
+        )
+    shown = ", ".join(repr(p) for p in candidates[:5])
+    more = f" (and {len(candidates) - 5} more)" if len(candidates) > 5 else ""
+    return f" Indexed documents this path may mean: {shown}{more}."
 
 
 def is_path_excluded(path: str, exclude_patterns: list[str] | None) -> bool:

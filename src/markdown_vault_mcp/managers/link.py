@@ -18,7 +18,11 @@ from markdown_vault_mcp.types import (
     NoteInfo,
     OutlinkInfo,
 )
-from markdown_vault_mcp.utils import fts_row_to_note_info, validate_path
+from markdown_vault_mcp.utils import (
+    fts_row_to_note_info,
+    missing_path_hint,
+    validate_path,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,7 +71,9 @@ class LinkManager:
         """
         self._validate_path(path)
         if self._fts.get_note(path) is None:
-            raise ValueError(f"Document not found: {path}")
+            raise ValueError(
+                f"Document not found: {path}.{missing_path_hint(self._fts, path)}"
+            )
 
     # ------------------------------------------------------------------
     # Public API

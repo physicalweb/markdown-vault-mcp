@@ -1207,7 +1207,7 @@ pattern). Each tool is annotated with MCP `ToolAnnotations`:
 | Tool | Description | `readOnlyHint` | `destructiveHint` | `idempotentHint` |
 |------|-------------|:-:|:-:|:-:|
 | `search` | Search the collection by query | `True` | `False` | `True` |
-| `read` | Read a document's full content | `True` | `False` | `True` |
+| `read` | Read a document's full content, one section (`section=`), or its headings (`headings_only`) | `True` | `False` | `True` |
 | `list_documents` | List documents, optionally filtered | `True` | `False` | `True` |
 | `write` | Create or overwrite a document | `False` | `False` | `True` |
 | `edit` | Patch a section (read-before-edit) | `False` | `False` | `False` |
@@ -1230,6 +1230,40 @@ pattern). Each tool is annotated with MCP `ToolAnnotations`:
 | `get_connection_path` | Shortest undirected path between two notes (BFS, max 10 hops) | `True` | `False` | `True` |
 | `fetch` | Download from URL and save to vault (MCP-to-MCP transfer) | `False` | `False` | `True` |
 | `create_download_link` | Generate a one-time download URL for a vault file (HTTP/SSE only) | `True` | `False` | `False` |
+
+**`read`: headings and sections** (Agora Plan 323, AGO-1010; AGO-854; AGO-1085).
+`read(path, headings_only=True)` returns `{path, headings: [{heading, level}], count, etag}`
+and no body: every ATX heading at every level, in document order, read from the
+**file** (frontmatter split off as the scanner splits it; fenced code skipped), each
+whole. It is not read from the index, because the index holds the chunker's headings,
+which leave out a parent lost to a split (an oversize H2 whose first H3 follows it at
+once), a sub-heading inside a section under `max_chunk_words`, and every heading of a
+note of 30 lines or fewer. `section=` and `headings_only` together are refused.
+
+`read(path, section=…)` resolves in order, each step only when the ones before found
+nothing: (1) the index as before — the heading exactly, then without its ATX markers,
+then the one indexed heading opening with the words (AGO-849); (2) the **number rule**,
+when the query with any leading `§` stripped is only a section number (`6`, `6.`,
+`6.3`, `§6.3`): the one heading in the file whose leading number is exactly that, as a
+whole token (`6` names `6. Parent`, never `6.1 …`; `2.20` never `2.203 …`). It
+overrides step 1 only when step 1 opened a heading with another number; several
+headings with the number are refused, naming them; (3) the index steps on the query
+without its `§`; (4) the file's headings, exactly, then by opening words. A heading
+found in the file is served from the index when the index has its chunk at the same
+line, else from the file, to the next heading of its level or higher, under
+`MAX_NOTE_READ_BYTES`, with a line naming the sub-section to resume from when the cap
+cuts it. An opening by words or by number is named in the text's first line. A section
+served from the index whose sub-sections the index holds apart (an oversize parent with
+text before its first sub-heading) ends with a line naming them (AGO-1085). The index,
+the chunker and search are unchanged: only reads that failed, or named a number, read
+differently.
+
+Every read refusal names its rule, says nothing was read and gives one next act a
+resident can take (AGO-854): the section miss lists the file's headings (the list
+`headings_only` returns) under the AGO-849 budget, with the query echoed by at most its
+first 200 characters; a folder or extensionless path is refused as such, not as an
+attachment extension; every tool's document-not-found names the indexed documents the
+path may mean; and the size caps no longer offer to raise an operator setting.
 
 **Tool name note**: the MCP tool is registered as `list_documents` (not `list`)
 to avoid shadowing Python's built-in `list`. The underlying `Collection.list()`

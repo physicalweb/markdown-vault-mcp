@@ -118,7 +118,7 @@ def test_read_unknown_section_lists_available_headings(doc_mgr):
 
 
 def test_read_section_no_headings_message(tmp_path):
-    """When the document has no indexed headings, the miss message says so."""
+    """When the document has no headings, the miss message says so (Plan 323 §4.3: the file's headings)."""
     a = tmp_path / "a.md"
     # Long body with no markdown headings — clears short-doc bypass.
     a.write_text("\n".join(["plain text line"] * 60) + "\n", encoding="utf-8")
@@ -135,7 +135,7 @@ def test_read_section_no_headings_message(tmp_path):
 
     with pytest.raises(ValueError) as excinfo:
         mgr.read("a.md", section="Anything")
-    assert "document has no indexed headings" in str(excinfo.value)
+    assert "document has no headings" in str(excinfo.value)
 
 
 def test_read_section_duplicate_heading_returns_first_by_start_line(tmp_path):

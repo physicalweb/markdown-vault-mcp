@@ -377,6 +377,7 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
     async def read(
         path: str,
         section: str | None = None,
+        headings_only: bool = False,
         collection: Collection = Depends(get_collection),
     ) -> dict[str, Any]:
         """Read the full content of a document or attachment by path.
@@ -413,10 +414,22 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 unchanged for guaranteed match; the heading as written in
                 the file ("## 7. Title") matches too, and so do a long
                 heading's opening words ("2.90 Halbwachs") when exactly one
-                heading starts with them. On a miss the error lists every
-                heading in the document; in a document with many long
-                headings each is listed by its opening words, which open it.
-                ``None`` (the default) returns the whole document. Ignored for non-.md paths.
+                heading starts with them, and a section number ("6.3",
+                "6", "§6.3"), which opens the heading with exactly that
+                number ("6" opens "6. Parent", not "6.1 ..."). Any heading
+                that headings_only lists opens. An opening by words or by
+                number is named in the text's first line. On a miss the
+                error lists every heading in the document; in a document
+                with many long headings each is listed by its opening
+                words, which open it. ``None`` (the default) returns the
+                whole document. Ignored for non-.md paths.
+            headings_only: When true, return the document's headings and
+                their levels, and no body: ``{path, headings: [{heading,
+                level}], count, etag}``. Every heading at every level, in
+                document order, read from the file (fenced code and
+                frontmatter are not headings), each whole, as section=
+                accepts it. Pass section= or headings_only, not both.
+                Ignored for non-.md paths.
 
         Returns:
             For .md: dict with path, title, folder, content (markdown body
@@ -438,6 +451,18 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         if not path.endswith(".md"):
             attachment = await asyncio.to_thread(collection.read_attachment, path)
             return asdict(attachment)
+        if headings_only:
+            if section is not None:
+                raise ValueError(
+                    "Refused: pass section= or headings_only, not both (rule: headings_only lists the "
+                    "headings, section= reads one). Nothing was read. Next: headings_only=true alone for "
+                    "the list, or section= alone for one section."
+                )
+            listed = await asyncio.to_thread(collection.headings, path)
+            if listed is None:
+                hint = await asyncio.to_thread(collection.missing_path_hint, path)
+                raise ValueError(f"Document not found: {path}.{hint}")
+            return listed
         note = await asyncio.to_thread(collection.read, path, section=section)
         if note is None:
             # Name the documents a wrong path may mean, so a miss on the path does not read as

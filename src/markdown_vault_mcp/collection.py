@@ -472,6 +472,14 @@ class Collection:
         self._ensure_initialized()
         return self._doc_mgr.read(path, section=section)
 
+    def headings(self, path: str) -> dict[str, Any] | None:
+        """Return every heading of the note at *path* with its level, read from the file (Plan 323 §4.1).
+
+        Delegates to :meth:`DocumentManager.headings`; ``None`` when no file is at *path*.
+        """
+        self._ensure_initialized()
+        return self._doc_mgr.headings(path)
+
     def missing_path_hint(self, path: str) -> str:
         """Return a hint naming the indexed documents a not-found *path* may mean (AGO-189).
 

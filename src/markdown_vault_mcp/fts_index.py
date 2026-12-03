@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_mcp.types import FTSResult, ParsedNote
+from markdown_vault_mcp.utils import missing_path_hint
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -1258,7 +1259,7 @@ class FTSIndex:
                 "SELECT 1 FROM documents WHERE path = ?", (path,)
             ).fetchone()
             if row is None:
-                raise ValueError(f"Path not found in index: {path!r}")
+                raise ValueError(f"Path not found in index: {path!r}.{missing_path_hint(self, path)}")
 
         # Trivial case.
         if source_path == target_path:

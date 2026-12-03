@@ -16,7 +16,7 @@ import sqlite3
 import tempfile
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import frontmatter as fm
 
@@ -38,8 +38,10 @@ from markdown_vault_mcp.types import (
     WriteResult,
 )
 from markdown_vault_mcp.utils import (
+    ATTACHMENT_NOT_FOUND_HINT,
     effective_attachment_extensions,
     is_path_excluded,
+    missing_path_hint,
     validate_path,
 )
 from markdown_vault_mcp.utils.links import (
@@ -100,6 +102,16 @@ def _strip_atx_markers(heading: str) -> str:
 # name them. Past this budget each heading is listed by its opening words, and an opening opens it.
 _LISTING_BUDGET = 8000
 _LISTING_MIN_CHARS = 24
+
+
+# AGO-854: a section miss names its rule, that nothing was read, and one next act. The query is echoed
+# by its opening words, so a long one cannot push the listing past a client's cut (AGO-849).
+_ECHO_CHARS = 200
+_SECTION_MISS_RULE = (
+    " (rule: section= names a heading as written, the words it starts with, or its number, as 6.3 or §6.3)."
+    " Nothing was read. Next: name one of these"
+)
+_SECTION_ONE_RULE = " (rule: section= opens exactly one heading). Nothing was read. Next: name one more fully: "
 
 
 def _opening(heading: str, max_chars: int) -> str:
@@ -321,7 +333,7 @@ class DocumentManager:
         """
         if section is not None:
             if not section.strip():
-                raise ValueError("section must be a non-empty heading or None")
+                raise ValueError("section must be a non-empty heading or None. Next: omit section= to read the whole note.")
             return self._read_section(path, section.strip())
 
         abs_path = (self._source_dir / path).resolve()
@@ -351,9 +363,7 @@ class DocumentManager:
                     f"({self._max_note_read_bytes} bytes / "
                     f"{self._max_note_read_bytes / 1024:.0f} KB). "
                     f"Use read({path!r}, section=...) for partial reads "
-                    f"(see search() output's heading field), or increase "
-                    f"MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES if you need the "
-                    f"full document in context."
+                    f"(read({path!r}, headings_only=True) lists its headings)."
                 )
 
         try:
@@ -410,49 +420,127 @@ class DocumentManager:
         return out, None
 
     def missing_path_hint(self, path: str) -> str:
-        """Say where a document named by a path that is not in the index might be (AGO-189 defect 4).
+        """Say where a document named by a path that is not in the index might be (AGO-189 defect 4)."""
+        return missing_path_hint(self._fts, path)
 
-        A wrong path ("design/x.md" for "docs/design/x.md") and a missing document used to read
-        alike, so a read that missed on the path read as evidence the document does not exist. This
-        names the indexed documents the path plausibly meant: those whose path ends with it, then
-        those with the same file name. With none, it says how paths are written. Miss path only.
+    def _refuse_folder_or_extensionless(self, path: str) -> None:
+        """Refuse a read of a folder or an extensionless path in its own terms (AGO-854 D-18).
+
+        Both used to reach the attachment allowlist and be refused as ``Extension '.'``, with an
+        operator's setting for a next act.
         """
-        wanted = path.strip().lstrip("/")
-        name = Path(wanted).name.lower()
-        indexed = [row["path"] for row in self._fts.list_notes()]
-        suffix = [p for p in indexed if p.endswith("/" + wanted) or p.lower() == wanted.lower()]
-        same_name = [p for p in indexed if Path(p).name.lower() == name and p not in suffix]
-        candidates = suffix + same_name
-        if not candidates:
-            return (
-                " Paths are relative to the collection root and case-sensitive — look the path up "
-                "with search or list_documents."
+        abs_path = (self._source_dir / path).resolve()
+        inside = abs_path.is_relative_to(self._source_dir.resolve())
+        if inside and abs_path.is_dir():
+            folder = path.strip("/")
+            raise ValueError(
+                f"{path!r} is a folder (rule: read opens a note or an allowed file, not a folder). "
+                f"Nothing was read. Next: list_documents(folder={folder!r}) lists what is in it."
             )
-        shown = ", ".join(repr(p) for p in candidates[:5])
-        more = f" (and {len(candidates) - 5} more)" if len(candidates) > 5 else ""
-        return f" Indexed documents this path may mean: {shown}{more}."
+        if not Path(path).suffix and not (inside and abs_path.is_file()):
+            raise ValueError(
+                f"{path!r} has no extension (rule: read opens a note, whose path ends in .md, or an "
+                f"allowed file). Nothing was read. Next: read {path.rstrip('/') + '.md'!r} if that is the "
+                "note, or look the path up with list_documents."
+            )
 
-    def _read_section(self, path: str, heading: str) -> NoteContent:
-        """Return a NoteContent containing only the named section's chunk.
+    def _body_lines(self, path: str) -> list[str] | None:
+        """Return the body lines of the file at *path* (frontmatter split off, as the chunker reads it)."""
+        from markdown_vault_mcp.note_section import (
+            body_lines,  # note_section imports this module
+        )
 
-        Args:
-            path: Relative document path.
-            heading: Exact heading string to match in the sections table.
-                When a document contains multiple sections with the same
-                heading text (rare in practice), the first occurrence by
-                ``start_line`` is returned.
+        try:
+            text = (self._source_dir / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.warning("read(%s, section=): could not read the file for its headings — %s", path, exc)
+            return None
+        return body_lines(text)
+
+    def headings(self, path: str) -> dict[str, Any] | None:
+        """Return every heading of the note at *path*, with its level, and no body (Plan 323 §4.1).
+
+        Read from the file, not the index: the index holds the chunker's headings, which leave out a
+        parent lost to a split, a sub-heading inside a short section and any heading of a short note.
+        Every ATX heading at every level, in document order; frontmatter and fenced code are not read
+        as headings. Each heading is given whole, as ``read(section=)`` accepts it.
 
         Returns:
-            A :class:`~markdown_vault_mcp.types.NoteContent` with the
-            section's content.  ``frontmatter`` is always ``{}`` because
-            section reads do not synthesise per-section frontmatter; call
-            :meth:`read` without ``section=`` to get the full document's
-            frontmatter.
+            ``{"path", "headings": [{"heading", "level"}], "count", "etag"}``, or ``None`` when no file
+            is at *path* (the caller raises read's own not-found).
 
         Raises:
-            ValueError: If the document is not indexed or the heading is
-                not found.
+            ValueError: If *path* escapes the collection or does not end in ``.md``.
         """
+        from markdown_vault_mcp.note_section import body_lines, headings_of
+
+        abs_path = self._validate_path(path)
+        if not abs_path.is_file():
+            return None
+        raw = abs_path.read_bytes()
+        found = headings_of(body_lines(raw.decode("utf-8")))
+        return {
+            "path": path,
+            "headings": [{"heading": h.text, "level": h.level} for h in found],
+            "count": len(found),
+            "etag": compute_etag(raw),
+        }
+
+    def _index_steps(self, path: str, heading: str) -> tuple[list[dict[str, Any]], list[str]]:
+        """Resolve *heading* against the index as before Plan 323: exact, ATX-stripped, one opener.
+
+        Returns ``(chunks, openers)``: the section's chunks (empty on a miss) and the indexed
+        headings that open with the words (several means the words are ambiguous).
+        """
+        chunks = self._fts.get_section_chunks(path, heading)
+        if not chunks:
+            # A heading copied as written in the file ("## 7. Title", or with a closing "##") names the
+            # same section as its stripped text; a stored heading never carries the markers (AGO-188).
+            bare = _strip_atx_markers(heading)
+            if bare and bare != heading:
+                chunks = self._fts.get_section_chunks(path, bare)
+        openers: list[str] = []
+        if not chunks:
+            # AGO-849: a long heading is named by its opening words (the miss listing shortens long
+            # headings to them); exactly one heading opening with the words opens that section.
+            query = " ".join(_strip_atx_markers(heading).split())
+            if query:
+                openers = [h for h in self._fts.list_section_headings(path, limit=None) if _opens_with(h, query)]
+            if len(openers) == 1:
+                chunks = self._fts.get_section_chunks(path, openers[0])
+        return chunks, openers
+
+    def _read_section(self, path: str, heading: str) -> NoteContent:
+        """Return a NoteContent containing only the named section.
+
+        Resolution (Plan 323 §4.2-4.3), each step only when the ones before found nothing:
+
+        1. The index, as before: the heading exactly, then without its ATX markers, then the one
+           indexed heading that opens with the words (AGO-849). A read that worked before opens the
+           same section, unless step 2 corrects it.
+        2. The number rule, when the query (a leading ``§`` stripped) is only a section number
+           (``6``, ``6.``, ``§6.3``): the one heading in the FILE whose leading number is exactly
+           that, as a whole token (``6`` names ``6. Parent``, never ``6.1``; ``2.20`` never
+           ``2.203``). It overrides step 1 only when step 1 opened a heading with another number.
+           Several such headings: refused, naming them.
+        3. The index steps again on the query without its ``§``.
+        4. The file's headings: exactly, then by opening words. This finds the headings the index
+           never holds (a parent lost to a split, a sub-heading in a short section, any heading of a
+           short note).
+
+        A heading found in the file is served from the index when the index has its chunk at the
+        same line, else from the file, to the next heading of its level or higher, under the read
+        cap. An opening by words or by number is announced in the first line. A section served from
+        the index whose sub-sections the index holds apart says so, naming them (AGO-1085). On a
+        miss the error lists the file's headings, the list ``headings(path)`` returns.
+
+        Raises:
+            ValueError: If the document is not indexed or the heading is not found.
+        """
+        from markdown_vault_mcp import (
+            note_section as ns,  # note_section imports this module
+        )
+
         doc_row = self._fts.get_note(path)
         if doc_row is None:
             # Say WHICH absence (AGO-189 defect 4): "not indexed or does not exist" read the same for a
@@ -468,26 +556,53 @@ class DocumentManager:
                 f"Document not found: {path} — no document at this path, so no section "
                 f"'{heading}'.{self.missing_path_hint(path)}"
             )
-        chunks = self._fts.get_section_chunks(path, heading)
-        if not chunks:
-            # A heading copied as written in the file ("## 7. Title", or with a closing "##") names the
-            # same section as its stripped text; a stored heading never carries the markers (AGO-188).
-            bare = _strip_atx_markers(heading)
-            if bare and bare != heading:
-                chunks = self._fts.get_section_chunks(path, bare)
-        openers: list[str] = []
-        if not chunks:
-            # AGO-849: a long heading is named by its opening words (the miss listing shortens long
-            # headings to them); exactly one heading opening with the words opens that section.
-            query = " ".join(_strip_atx_markers(heading).split())
-            if query:
-                openers = [
-                    h
-                    for h in self._fts.list_section_headings(path, limit=None)
-                    if _opens_with(h, query)
-                ]
-            if len(openers) == 1:
-                chunks = self._fts.get_section_chunks(path, openers[0])
+        lines = self._body_lines(path)
+        heads = ns.headings_of(lines) if lines is not None else None
+
+        # 1. The index, as before.
+        chunks, openers = self._index_steps(path, heading)
+        how = "opening words" if chunks and len(openers) == 1 else None
+        opened = openers[0] if how else ""
+        query = " ".join(_strip_atx_markers(heading).split())
+        q = " ".join(ns.strip_section_sign(query).split())
+        pick: ns.Heading | None = None
+        numbered: list[ns.Heading] = []
+        # 2. The number rule, over the file's headings.
+        number = ns.number_query(q)
+        # Step 1 stands when it opened a heading with this number (so "2.9" opens "2.9 ..." as before).
+        if (
+            number is not None
+            and heads is not None
+            and not (chunks and ns.section_number(chunks[0]["heading"]) == number)
+        ):
+            numbered = [h for h in heads if ns.section_number(h.text) == number]
+            if numbered:
+                chunks, openers = [], []
+            if len(numbered) == 1:
+                pick, how, opened = numbered[0], "number", numbered[0].text
+                numbered = []
+        # 3. The index again, on the query without its "§".
+        if not chunks and pick is None and not numbered and not openers and q and q != query:
+            chunks, openers = self._index_steps(path, q)
+            how = "opening words" if chunks and len(openers) == 1 else None
+            opened = openers[0] if how else ""
+        # 4. The file's headings: the ones the index never holds.
+        if not chunks and pick is None and not numbered and not openers and q and heads:
+            exact = [h for h in heads if " ".join(h.text.split()) == q]
+            by_words = [h for h in heads if _opens_with(h.text, q)]
+            if exact:
+                pick, how = exact[0], None  # the first occurrence, as the index serves it
+            elif len(by_words) == 1:
+                pick, how, opened = by_words[0], "opening words", by_words[0].text
+            elif by_words:
+                openers = [h.text for h in by_words]
+        if pick is not None and lines is not None and heads is not None:
+            indexed = self._fts.get_section_chunks(path, pick.text)
+            if indexed and indexed[0].get("start_line") == pick.line:
+                chunks = indexed
+            else:
+                return self._file_section(path, doc_row, lines, heads, pick, how)
+
         section_row = chunks[0] if chunks else None
         if section_row is not None and len(chunks) > 1:
             # Keep only the chunks that CONTINUE the first section: a chunk starting on a heading line
@@ -499,31 +614,7 @@ class DocumentManager:
         else:
             left_out, left_out_reason = 0, None
         if section_row is None:
-            # Miss path only — fires a second SELECT over the same rows
-            # get_section already fetched. Acceptable because the miss
-            # path is by definition rare (LLM caller already gave us a
-            # bad heading) and consolidating the queries would couple
-            # get_section's return shape to error-message rendering.
-            # ALL the headings, counted (AGO-188): a listing cut at ten read as the whole document, so
-            # the sections past the tenth read as absent.
-            available = self._fts.list_section_headings(path, limit=None)
-            if len(openers) > 1:
-                # Several headings open with these words: name those and nothing else — under the same
-                # budget, since a short opening ("2.") can be shared by most of a long map's headings.
-                suggestion = (
-                    f" — {len(openers)} headings open with these words; name one more fully: "
-                    + _heading_listing(openers)
-                )
-            elif available:
-                suggestion = (
-                    f" — all {len(available)} headings in this document: "
-                    + _heading_listing(available)
-                )
-            else:
-                suggestion = " (document has no indexed headings)"
-            raise ValueError(
-                f"Section '{heading}' not found in document {path}{suggestion}"
-            )
+            self._raise_section_miss(path, heading, numbered, number, openers, heads)
 
         folder = str(Path(path).parent)
         if folder == ".":
@@ -535,9 +626,10 @@ class DocumentManager:
         cap = self._max_note_read_bytes if self._max_note_read_bytes > 0 else None
         parts: list[str] = []
         used = 0
-        if len(openers) == 1:
-            # Opened by its opening words (AGO-849): say which heading, whole, so the match is not silent.
-            parts.append(f"[section opened by its opening words: {openers[0]!r}]")
+        if how:
+            # Opened by its opening words (AGO-849) or its number (Plan 323): say which heading, whole,
+            # so the match is not silent.
+            parts.append(f"[section opened by its {how}: {opened!r}]")
         for k, ch in enumerate(chunks):
             piece = ch["content"]
             if cap is not None and k > 0 and used + len(piece.encode("utf-8")) + 2 > cap:
@@ -546,7 +638,7 @@ class DocumentManager:
                 parts.append(
                     f"[section {heading!r} continues: {len(rest)} more chunk(s), ~{rest_bytes} bytes not returned "
                     f"— MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES ({cap}) cut it here; read({path!r}) for the whole "
-                    f"document, or raise the cap]"
+                    f"document]"
                 )
                 break
             parts.append(piece)
@@ -557,6 +649,16 @@ class DocumentManager:
                 f"[section {heading!r}: {left_out} more chunk(s) under this title not returned — "
                 f"{left_out_reason}; read({path!r}) for the whole document]"
             )
+        apart = self._sub_sections_held_apart(lines, heads, chunks)
+        if apart:
+            # Never silent (AGO-826, AGO-1085): an oversize parent with text before its first sub-heading
+            # is indexed as that text alone, its sub-sections as sections of their own. Name them.
+            parts.append(
+                f"[section {section_row['heading']!r}: {len(apart)} sub-section(s) under it not returned "
+                f"— the index holds them apart; read({path!r}, section=...) for each: "
+                + _heading_listing(apart)
+                + "]"
+            )
         return NoteContent(
             path=path,
             title=doc_row["title"],
@@ -565,6 +667,117 @@ class DocumentManager:
             frontmatter={},  # section reads do not synthesise frontmatter
             modified_at=doc_row["modified_at"],
             etag="",  # ETag is whole-file; not meaningful for a section
+        )
+
+    @staticmethod
+    def _sub_sections_held_apart(
+        lines: list[str] | None, heads: list[Any] | None, served: list[dict[str, Any]]
+    ) -> list[str]:
+        """Return the sub-headings of the served section whose heading lines are in none of its chunks."""
+        from markdown_vault_mcp.note_section import section_end
+
+        if lines is None or heads is None or not served:
+            return []
+        first = served[0]
+        h = next(
+            (o for o in heads if o.line == first.get("start_line") and o.level == first.get("heading_level")),
+            None,
+        )
+        if h is None:  # the index is behind the file here: nothing to compare against
+            return []
+        end = section_end(heads, h, len(lines))
+        served_lines = {ln.rstrip() for c in served for ln in c["content"].splitlines()}
+        return [
+            o.text
+            for o in heads
+            if h.line < o.line < end and o.level > h.level and lines[o.line].rstrip() not in served_lines
+        ]
+
+    def _file_section(
+        self, path: str, doc_row: dict[str, Any], lines: list[str], heads: list[Any], h: Any, how: str | None
+    ) -> NoteContent:
+        """Serve the section *h* from the file: to the next heading of its level or higher, capped (Plan 323 §4.3)."""
+        from markdown_vault_mcp.note_section import section_end
+
+        end = section_end(heads, h, len(lines))
+        body = lines[h.line + 1 : end]
+        parts = [f"[section opened by its {how}: {h.text!r}]"] if how else []
+        text = "\n".join(body)
+        cap = self._max_note_read_bytes if self._max_note_read_bytes > 0 else None
+        if cap is not None and len(text.encode("utf-8")) > cap:
+            used, k = 0, 0
+            while k < len(body) and used + len(body[k].encode("utf-8")) + 1 <= cap:
+                used += len(body[k].encode("utf-8")) + 1
+                k += 1
+            cut = h.line + 1 + k
+            rest_bytes = len("\n".join(body[k:]).encode("utf-8"))
+            inner = [o for o in heads if h.line < o.line < end]
+            # The sub-section the cut falls in (read from its heading), else the first one after the cut.
+            running = [o for o in inner if o.line < cut and section_end(heads, o, len(lines)) > cut]
+            after = [o for o in inner if o.line >= cut]
+            resume = running[-1] if running else (after[0] if after else None)
+            nxt = (
+                f"read({path!r}, section={resume.text!r}) for the part from there"
+                if resume is not None
+                else f"read({path!r}) for the whole document"
+            )
+            parts.append("\n".join(body[:k]))
+            parts.append(
+                f"[section {h.text!r} continues: ~{rest_bytes} bytes not returned — "
+                f"MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES ({cap}) cut it here; {nxt}]"
+            )
+        else:
+            parts.append(text)
+        folder = str(Path(path).parent)
+        return NoteContent(
+            path=path,
+            title=doc_row["title"],
+            folder="" if folder == "." else folder,
+            content="\n\n".join(parts),
+            frontmatter={},
+            modified_at=doc_row["modified_at"],
+            etag="",
+        )
+
+    def _raise_section_miss(
+        self,
+        path: str,
+        heading: str,
+        numbered: list[Any],
+        number: str | None,
+        openers: list[str],
+        heads: list[Any] | None,
+    ) -> NoReturn:
+        """Refuse a section read, naming the rule, that nothing was read, and the one next act (AGO-854)."""
+        asked = _opening(heading, _ECHO_CHARS)
+        if asked != heading:
+            asked += "…"
+        if numbered:
+            raise ValueError(
+                f"Section '{asked}' opens no single heading in {path}: {len(numbered)} headings carry "
+                f"the number {number}{_SECTION_ONE_RULE}" + _heading_listing([h.text for h in numbered])
+            )
+        if len(openers) > 1:
+            # Several headings open with these words: name those and nothing else — under the same
+            # budget, since a short opening ("2.") can be shared by most of a long map's headings.
+            raise ValueError(
+                f"Section '{asked}' opens no single heading in {path}: {len(openers)} headings open "
+                f"with these words{_SECTION_ONE_RULE}" + _heading_listing(openers)
+            )
+        # ALL the headings, counted (AGO-188), and the FILE's (Plan 323 §4.3): the list headings_only
+        # returns, so every heading shown is one that opens.
+        available = (
+            [h.text for h in heads] if heads is not None else self._fts.list_section_headings(path, limit=None)
+        )
+        if available:
+            raise ValueError(
+                f"Section '{asked}' is not in {path}{_SECTION_MISS_RULE}, all {len(available)} headings "
+                "in this document (headings_only=true lists them without an error): "
+                + _heading_listing(available)
+            )
+        raise ValueError(
+            f"Section '{asked}' is not in {path} (document has no headings). Nothing was read. "
+            "Next: read it without section= for the whole document."
         )
 
     def read_attachment(self, path: str) -> AttachmentContent:
@@ -582,9 +795,10 @@ class DocumentManager:
                 extension not in the allowlist, or the file does not exist.
             ValueError: If the file exceeds the configured size limit.
         """
+        self._refuse_folder_or_extensionless(path)
         abs_path = self._validate_attachment_path(path)
         if not abs_path.is_file():
-            raise ValueError(f"Attachment not found: {path}")
+            raise ValueError(f"Attachment not found: {path}.{ATTACHMENT_NOT_FOUND_HINT}")
 
         stat = abs_path.stat()
         size_bytes = stat.st_size
@@ -596,9 +810,7 @@ class DocumentManager:
                     f"({size_bytes / 1024 / 1024:.1f} MB), exceeds "
                     f"MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB "
                     f"({self._max_attachment_size_mb} MB). "
-                    f"Use create_download_link({path!r}) for HTTP transfer, "
-                    f"or increase MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB if "
-                    f"you need the bytes in context."
+                    f"Use create_download_link({path!r}) for HTTP transfer."
                 )
 
         mime_type, _ = mimetypes.guess_type(path)
@@ -634,7 +846,7 @@ class DocumentManager:
 
         row = self._fts.get_note(path)
         if row is None:
-            raise ValueError(f"Document not found: {path}")
+            raise ValueError(f"Document not found: {path}.{self.missing_path_hint(path)}")
 
         title: str = row["title"]
         headings = self._fts.get_toc(path)
@@ -813,9 +1025,7 @@ class DocumentManager:
                         f"MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB "
                         f"({self._max_attachment_size_mb} MB). "
                         f"Use create_upload_link({path!r}) to push the "
-                        f"bytes over HTTP without inflating LLM context, "
-                        f"or increase MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB "
-                        f"if you need the bytes in context."
+                        f"bytes over HTTP without inflating LLM context."
                     )
             created = not abs_path.is_file()
             abs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -923,7 +1133,7 @@ class DocumentManager:
         with self._write_lock:
             abs_path = self._validate_path(path)
             if not abs_path.is_file():
-                raise DocumentNotFoundError(f"Document not found: {path}")
+                raise DocumentNotFoundError(f"Document not found: {path}.{self.missing_path_hint(path)}")
 
             if if_match is not None:
                 current_hash = compute_file_hash(abs_path)
@@ -1124,7 +1334,7 @@ class DocumentManager:
             if path.endswith(".md"):
                 abs_path = self._validate_path(path)
                 if not abs_path.is_file():
-                    raise DocumentNotFoundError(f"Document not found: {path}")
+                    raise DocumentNotFoundError(f"Document not found: {path}.{self.missing_path_hint(path)}")
                 if if_match is not None:
                     current_hash = compute_file_hash(abs_path)
                     if current_hash != if_match:
@@ -1138,7 +1348,7 @@ class DocumentManager:
             else:
                 abs_path = self._validate_attachment_path(path)
                 if not abs_path.is_file():
-                    raise DocumentNotFoundError(f"Attachment not found: {path}")
+                    raise DocumentNotFoundError(f"Attachment not found: {path}.{ATTACHMENT_NOT_FOUND_HINT}")
                 if if_match is not None:
                     current_hash = compute_file_hash(abs_path)
                     if current_hash != if_match:
@@ -1212,7 +1422,7 @@ class DocumentManager:
                 new_abs = self._validate_path(new_path)
 
                 if not old_abs.is_file():
-                    raise DocumentNotFoundError(f"Document not found: {old_path}")
+                    raise DocumentNotFoundError(f"Document not found: {old_path}.{self.missing_path_hint(old_path)}")
                 if new_abs.is_file():
                     raise DocumentExistsError(f"Target already exists: {new_path}")
                 if if_match is not None:
@@ -1249,7 +1459,7 @@ class DocumentManager:
                 new_abs = self._validate_attachment_path(new_path)
 
                 if not old_abs.is_file():
-                    raise DocumentNotFoundError(f"Attachment not found: {old_path}")
+                    raise DocumentNotFoundError(f"Attachment not found: {old_path}.{ATTACHMENT_NOT_FOUND_HINT}")
                 if new_abs.is_file():
                     raise DocumentExistsError(f"Target already exists: {new_path}")
                 if if_match is not None:

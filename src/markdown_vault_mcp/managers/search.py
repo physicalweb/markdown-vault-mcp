@@ -34,6 +34,7 @@ from markdown_vault_mcp.utils import (
     effective_attachment_extensions,
     fts_row_to_note_info,
     is_path_excluded,
+    missing_path_hint,
     validate_path,
 )
 from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
@@ -1161,7 +1162,9 @@ class SearchManager:
         """
         self._validate_path(path)
         if self._fts.get_note(path) is None:
-            raise ValueError(f"Document not found: {path}")
+            raise ValueError(
+                f"Document not found: {path}.{missing_path_hint(self._fts, path)}"
+            )
 
         if self._embedding_provider is None or self._embeddings_path is None:
             return []
@@ -1239,7 +1242,9 @@ class SearchManager:
         self._validate_path(path)
         row = self._fts.get_note(path)
         if row is None:
-            raise ValueError(f"Document not found: {path}")
+            raise ValueError(
+                f"Document not found: {path}.{missing_path_hint(self._fts, path)}"
+            )
 
         frontmatter = self._get_frontmatter(path)
 

@@ -31,6 +31,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+import frontmatter
+import yaml
+
 from markdown_vault_mcp.managers.document import _opens_with, _strip_atx_markers
 
 MARK = "…"
@@ -113,6 +116,57 @@ def headings_of(lines: list[str]) -> list[Heading]:
     return out
 
 
+def body_lines(text: str) -> list[str]:
+    """Return a note's body lines, read as the chunker reads them.
+
+    The frontmatter is split off first (``frontmatter.loads``, the scanner's
+    own split), so a ``# comment`` line in YAML is not a heading and every
+    line is counted in the body, as the index's ``start_line`` is.  Text
+    whose frontmatter does not parse is read whole.
+    """
+    try:
+        body: str = frontmatter.loads(text).content
+    except (ValueError, yaml.YAMLError):
+        body = text
+    return body.splitlines()
+
+
+def body_headings(text: str) -> list[Heading]:
+    """Return the ATX headings of a note's *text* (its body, fenced code skipped)."""
+    return headings_of(body_lines(text))
+
+
+_SECTION_SIGN = re.compile(r"^§+\s*")
+# A section number as a query: "8", "8.", "6.3", "2.203".
+_NUMBER_QUERY = re.compile(r"^\d+(?:\.\d+)*\.?$")
+# A heading's leading number, as a whole token: "6. Parent" → 6, "2.203 Author" → 2.203, never 2.20.
+_LEADING_NUMBER = re.compile(r"^§*\s*(\d+(?:\.\d+)*)\.?(?![\w.])")
+
+
+def strip_section_sign(query: str) -> str:
+    """Return *query* without a leading ``§`` run and the spaces after it."""
+    return _SECTION_SIGN.sub("", query)
+
+
+def number_query(query: str) -> str | None:
+    """Return the section number *query* is, without a trailing ``.``, or ``None``."""
+    q = query.strip()
+    return q.rstrip(".") if _NUMBER_QUERY.match(q) else None
+
+
+def section_number(heading_text: str) -> str | None:
+    """Return the number *heading_text* leads with, matched as a whole token, or ``None``."""
+    m = _LEADING_NUMBER.match(heading_text)
+    return m.group(1) if m else None
+
+
+def section_end(headings: list[Heading], h: Heading, n_lines: int) -> int:
+    """Return the line (exclusive) where *h*'s section ends: the next heading of its level or higher."""
+    return next(
+        (o.line for o in headings if o.line > h.line and o.level <= h.level), n_lines
+    )
+
+
 def find_section(lines: list[str], heading: str) -> Section | SectionMiss:
     """Return the section *heading* names in *lines*, or why there is none.
 
@@ -131,11 +185,11 @@ def find_section(lines: list[str], heading: str) -> Section | SectionMiss:
     if len(pick) > 1:
         return SectionMiss("ambiguous", tuple(h.text for h in pick))
     h = pick[0]
-    end = next(
-        (o.line for o in all_headings if o.line > h.line and o.level <= h.level),
-        len(lines),
+    return Section(
+        heading=h.text,
+        body_start=h.line + 1,
+        end=section_end(all_headings, h, len(lines)),
     )
-    return Section(heading=h.text, body_start=h.line + 1, end=end)
 
 
 def _prefix_within(text: str, max_bytes: int) -> str:

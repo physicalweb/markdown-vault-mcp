@@ -324,6 +324,73 @@ class TestReadTool:
         assert "'subfolder/nested.md'" in text
 
     @pytest.mark.usefixtures("_mcp_env")
+    async def test_read_tool_accepts_headings_only(self) -> None:
+        """Plan 323 §4.1: headings_only=True returns every heading with its level, and no body."""
+        server = make_server()
+        async with Client(server) as client:
+            tools = {t.name: t for t in await client.list_tools()}
+            assert "headings_only" in tools["read"].inputSchema["properties"]
+            result = await client.call_tool(
+                "read", {"path": "deep_headings.md", "headings_only": True}
+            )
+            both = await client.call_tool_mcp(
+                "read",
+                {
+                    "path": "deep_headings.md",
+                    "headings_only": True,
+                    "section": "Heading 2",
+                },
+            )
+            missing = await client.call_tool_mcp(
+                "read", {"path": "nested.md", "headings_only": True}
+            )
+        data = result.data
+        assert data["path"] == "deep_headings.md"
+        assert data["headings"][:4] == [
+            {"heading": "Heading 1", "level": 1},
+            {"heading": "Heading 2", "level": 2},
+            {"heading": "Heading 3", "level": 3},
+            {"heading": "Heading 4", "level": 4},
+        ]
+        assert data["count"] == len(data["headings"])
+        assert "content" not in data
+        # Test 5: both given is refused, naming both, and nothing is read.
+        assert both.isError is True
+        assert "section=" in both.content[0].text
+        assert "headings_only" in both.content[0].text
+        assert "Nothing was read" in both.content[0].text
+        assert missing.isError is True
+        assert "Document not found: nested.md" in missing.content[0].text
+        assert "'subfolder/nested.md'" in missing.content[0].text
+
+    @pytest.mark.usefixtures("_mcp_env")
+    async def test_read_on_a_folder_says_it_is_a_folder(self) -> None:
+        """AGO-854 D-18: a folder path is not refused as an attachment extension."""
+        server = make_server()
+        async with Client(server) as client:
+            result = await client.call_tool_mcp("read", {"path": "subfolder"})
+        assert result.isError is True
+        text = result.content[0].text
+        assert "is a folder" in text
+        assert "Extension" not in text
+
+    @pytest.mark.usefixtures("_mcp_env")
+    async def test_graph_tools_not_found_name_where_it_may_be(self) -> None:
+        """AGO-854 D-22/D-45: the graph tools' not-found names the indexed document a path may mean."""
+        server = make_server()
+        async with Client(server) as client:
+            backlinks = await client.call_tool_mcp(
+                "get_backlinks", {"path": "nested.md"}
+            )
+            context = await client.call_tool_mcp("get_context", {"path": "nested.md"})
+            conn = await client.call_tool_mcp(
+                "get_connection_path", {"source": "simple.md", "target": "nested.md"}
+            )
+        for result in (backlinks, context, conn):
+            assert result.isError is True
+            assert "'subfolder/nested.md'" in result.content[0].text
+
+    @pytest.mark.usefixtures("_mcp_env")
     async def test_read_with_frontmatter(self) -> None:
         server = make_server()
         async with Client(server) as client:
