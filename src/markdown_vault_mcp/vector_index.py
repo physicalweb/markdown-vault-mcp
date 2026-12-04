@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -51,6 +52,36 @@ def snapshot_path(base: Path) -> Path:
 def _legacy_paths(base: Path) -> tuple[Path, Path]:
     """Return the pre-AGO-1046 two-file pair (``.npy`` matrix, ``.json`` rows)."""
     return base.with_suffix(".npy"), base.with_suffix(".json")
+
+
+def sweep_stale_temps(base: Path, *, max_age_s: float = 3600) -> int:
+    """Remove temporary save files a killed writer left beside the snapshot.
+
+    Only files older than *max_age_s* are removed, so another task's save
+    in flight (two tasks share the file during a roll) is left alone.
+
+    Args:
+        base: The configured embeddings path.
+        max_age_s: Minimum age, by modification time, of a removed file.
+
+    Returns:
+        Number of files removed.
+    """
+    target = snapshot_path(base)
+    if not target.parent.is_dir():
+        return 0
+    cutoff = time.time() - max_age_s
+    removed = 0
+    for tmp in target.parent.glob(f"{target.name}.tmp-*"):
+        try:
+            if tmp.stat().st_mtime < cutoff:
+                tmp.unlink()
+                removed += 1
+        except OSError as exc:
+            logger.warning("sweep_stale_temps: could not remove %s — %s", tmp, exc)
+    if removed:
+        logger.info("sweep_stale_temps: removed %d stale temp file(s)", removed)
+    return removed
 
 
 def snapshot_exists(base: Path) -> bool:
@@ -157,6 +188,9 @@ class VectorIndex:
         Raises:
             ImportError: If ``numpy`` is not installed.
             FileNotFoundError: If neither the file nor the legacy pair exists.
+            VectorIndexCompatibilityError: If the stored provider/model
+                differs from *provider*, or the matrix's row count differs
+                from the metadata's (the caller rebuilds).
         """
         if not _NUMPY_AVAILABLE:
             raise ImportError(
@@ -202,6 +236,13 @@ class VectorIndex:
                     f"current provider={expected_provider!r}, "
                     f"current model={expected_model!r}."
                 )
+
+        if embeddings.shape[0] != len(metadata):
+            raise VectorIndexCompatibilityError(
+                f"Persisted index at {path} is misaligned: the matrix has "
+                f"{embeddings.shape[0]} rows but the metadata has "
+                f"{len(metadata)} rows."
+            )
 
         index = cls(provider)
         index._embeddings = embeddings
@@ -494,7 +535,17 @@ class VectorIndex:
         Args:
             path: The configured embeddings path.  Parent directory must
                 exist.
+
+        Raises:
+            ValueError: If the matrix's row count differs from the
+                metadata's; nothing is written.
         """
+        if self._embeddings.shape[0] != len(self._metadata):
+            raise ValueError(
+                f"Refusing to save a misaligned vector index: the matrix has "
+                f"{self._embeddings.shape[0]} rows but the metadata has "
+                f"{len(self._metadata)} rows."
+            )
         target = snapshot_path(path)
         matrix = (
             self._embeddings

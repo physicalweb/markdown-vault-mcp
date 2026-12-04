@@ -705,3 +705,48 @@ class TestSnapshotFile:
 
         with pytest.raises(VectorIndexCompatibilityError, match="mismatch"):
             VectorIndex.load(base, mock_provider)
+
+
+class TestRowCountGuard:
+    """A matrix whose row count differs from its rows is never saved or used."""
+
+    def test_save_refuses_a_misaligned_index(
+        self, mock_provider: MockEmbeddingProvider, tmp_path: Path
+    ) -> None:
+        from markdown_vault_mcp.vector_index import snapshot_path
+
+        index = VectorIndex(mock_provider)
+        index.add(["one", "two"], [_make_meta("a.md"), _make_meta("b.md")])
+        index._metadata.pop()
+        with pytest.raises(ValueError, match="rows"):
+            index.save(tmp_path / "embeddings")
+        assert not snapshot_path(tmp_path / "embeddings").exists()
+
+    @pytest.mark.parametrize("fmt", ["npz", "legacy"])
+    def test_load_treats_a_misaligned_file_as_incompatible(
+        self, mock_provider: MockEmbeddingProvider, tmp_path: Path, fmt: str
+    ) -> None:
+        import numpy as np
+
+        from markdown_vault_mcp.vector_index import snapshot_path
+
+        index = VectorIndex(mock_provider)
+        index.add(["one", "two"], [_make_meta("a.md"), _make_meta("b.md")])
+        base = tmp_path / "embeddings"
+        payload = {
+            "rows": index._metadata[:1],
+            "index_metadata": {
+                "provider": mock_provider.provider_name,
+                "model": mock_provider.model_name,
+                "dimension": int(index._embeddings.shape[1]),
+            },
+        }
+        if fmt == "npz":
+            meta = np.frombuffer(json.dumps(payload).encode(), dtype=np.uint8)
+            with snapshot_path(base).open("wb") as fh:
+                np.savez(fh, matrix=index._embeddings, meta=meta)
+        else:
+            _write_legacy_pair(index, base, payload=payload)
+
+        with pytest.raises(VectorIndexCompatibilityError, match="rows"):
+            VectorIndex.load(base, mock_provider)

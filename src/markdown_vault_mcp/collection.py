@@ -573,7 +573,7 @@ class Collection:
         chunks by content hash: only new or changed chunks are embedded.
 
         Returns:
-            Number of chunks in the vector index afterwards.
+            Number of chunks newly embedded.
 
         Raises:
             ValueError: If ``embedding_provider`` or ``embeddings_path`` is

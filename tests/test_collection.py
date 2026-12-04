@@ -2880,10 +2880,10 @@ class TestBuildEmbeddings:
         tmp_path: Path,
         mock_provider: MockEmbeddingProvider,
     ) -> None:
-        """build_embeddings(force=False) skips rebuild when index already has chunks.
+        """build_embeddings(force=False) re-embeds nothing when nothing changed.
 
         The first call embeds 9 chunks and saves to disk.  The second call (no
-        force) must return the same count without re-embedding.
+        force) reuses every vector: it embeds and reports 0 (AGO-1046).
         """
         embeddings_path = tmp_path / "embeddings"
         col = Collection(
@@ -2907,9 +2907,10 @@ class TestBuildEmbeddings:
 
         count2 = col.build_embeddings(force=False)
 
-        # No new embedding calls; same count returned.
+        # No new embedding calls; nothing newly embedded; the index is whole.
         assert embed_calls == []
-        assert count2 == count1
+        assert count2 == 0
+        assert col._vectors is not None and col._vectors.count == count1
 
     def test_build_embeddings_force_rebuilds(
         self,

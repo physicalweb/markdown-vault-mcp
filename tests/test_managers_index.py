@@ -798,7 +798,9 @@ class TestSnapshotCheckpointsAndDebounce:
                 return super().embed(texts)
 
         batch = MockEmbeddingProvider().recommended_batch_size
-        mgr, _fts, _ = _start(vault, tmp_path, "1", _DiesAtBatchK(), checkpoint_every=2)
+        mgr, _fts, _ = _start(
+            vault, tmp_path, "1", _DiesAtBatchK(), checkpoint_every_chunks=2 * batch
+        )
         with pytest.raises(RuntimeError, match="insufficient_quota"):
             mgr.build_embeddings()
 
@@ -909,3 +911,117 @@ class TestSnapshotCheckpointsAndDebounce:
 
         col.close()
         assert "# Alpha\n\nRevision 1." in _saved_contents(base)
+
+
+# ---------------------------------------------------------------------------
+# Review fixes (AGO-1046 non-author review)
+# ---------------------------------------------------------------------------
+
+
+class TestReconcileUnderConcurrentWrites:
+    """A runtime build_embeddings (the MCP tool) races the pull thread."""
+
+    @staticmethod
+    def _assert_every_row_is_its_chunks_vector(vi) -> None:
+        import numpy as np
+
+        from tests.conftest import MockEmbeddingProvider
+
+        assert vi._embeddings.shape[0] == len(vi._metadata)
+        mock = MockEmbeddingProvider()
+        for row, m in enumerate(vi._metadata):
+            want = np.array(mock.embed([m["content"]])[0], dtype=np.float32)
+            want /= np.linalg.norm(want)
+            assert np.allclose(vi._embeddings[row], want, atol=1e-6), (
+                f"row {row} ({m['path']}) carries another chunk's vector"
+            )
+
+    @pytest.mark.parametrize("mutation", ["delete", "modify"])
+    def test_runtime_reconcile_racing_a_reindex_never_mismatches_rows(
+        self,
+        index_vault: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mutation: str,
+    ):
+        """A writer thread mutating the live index mid-reconcile waits for it."""
+        pytest.importorskip("numpy")
+        import markdown_vault_mcp.managers.index as im
+
+        (tmp_path / "vectors").mkdir()
+        mgr, _fts, holder = _start(index_vault, tmp_path, "1", _counting_provider())
+        mgr.build_embeddings()
+
+        def writer() -> None:
+            # What reindex / flush do: take the lock, read the live index,
+            # delete a path's rows (and append its new ones).
+            with mgr._write_lock:
+                live = holder["vectors"]
+                old = [m for m in live._metadata if m["path"] == "alpha.md"]
+                live.delete_by_path("alpha.md")
+                if mutation == "modify":
+                    new = [dict(m, content=m["content"] + " edited") for m in old]
+                    live.add([m["content"] for m in new], new)
+
+        real_hash = im._content_hash
+        threads: list[threading.Thread] = []
+
+        def racing_hash(text: str) -> str:
+            if not threads:
+                threads.append(threading.Thread(target=writer))
+                threads[0].start()
+                # Runs now unless the reconcile holds the lock.
+                threads[0].join(timeout=0.5)
+            return real_hash(text)
+
+        monkeypatch.setattr(im, "_content_hash", racing_hash)
+        mgr.build_embeddings()
+        threads[0].join(timeout=5)  # the writer lands after the swap
+        assert not threads[0].is_alive()
+        self._assert_every_row_is_its_chunks_vector(holder["vectors"])
+
+    def test_build_returns_the_number_newly_embedded(
+        self, index_vault: Path, tmp_path: Path
+    ):
+        """The tool reports chunks_embedded: a no-change restart embeds 0."""
+        pytest.importorskip("numpy")
+        (tmp_path / "vectors").mkdir()
+        mgr1, _f, first = _start(index_vault, tmp_path, "1", _counting_provider())
+        assert mgr1.build_embeddings() == first["vectors"].count > 0
+        mgr2, _f2, _h = _start(index_vault, tmp_path, "2", _counting_provider())
+        assert mgr2.build_embeddings() == 0
+
+    def test_checkpoint_every_zero_disables_checkpoints(
+        self, tmp_path: Path, save_count: list[int]
+    ):
+        """checkpoint_every_chunks=0 keeps upstream's one save at the end."""
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        for i in range(20):
+            (vault / f"n{i:02d}.md").write_text(f"# N{i}\n\nBody {i}.\n")
+        (tmp_path / "vectors").mkdir()
+        mgr, _fts, _ = _start(
+            vault, tmp_path, "1", _counting_provider(), checkpoint_every_chunks=0
+        )
+        mgr.build_embeddings()
+        assert save_count[0] == 1
+
+    def test_startup_sweeps_stale_temp_files(self, index_vault: Path, tmp_path: Path):
+        """A temp file a killed writer left behind (>1 h old) is removed at load."""
+        import os
+        import time
+
+        pytest.importorskip("numpy")
+        vec = tmp_path / "vectors"
+        vec.mkdir()
+        stale = vec / "embeddings.npz.tmp-1-deadbeef"
+        fresh = vec / "embeddings.npz.tmp-2-cafef00d"
+        stale.write_bytes(b"x")
+        fresh.write_bytes(b"y")
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+
+        mgr, _fts, _ = _start(index_vault, tmp_path, "1", _counting_provider())
+        mgr.build_embeddings()
+        assert not stale.exists()
+        assert fresh.exists()  # another task's save in flight is left alone

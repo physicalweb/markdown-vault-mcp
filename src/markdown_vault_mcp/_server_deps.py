@@ -114,7 +114,7 @@ def make_collection_lifespan(config: CollectionConfig) -> Any:
         # this is safe to call on every startup (AGO-1046).
         if kwargs.get("embedding_provider") is not None:
             chunks_embedded = await asyncio.to_thread(collection.build_embeddings)
-            logger.info("Embeddings ready: %d chunks", chunks_embedded)
+            logger.info("Embeddings ready: %d chunks newly embedded", chunks_embedded)
 
         # Start background tasks (e.g. git pull loop) after index is built.
         collection.start()

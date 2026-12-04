@@ -51,10 +51,10 @@ def _content_hash(text: str) -> str:
 # Write operations mark documents as dirty; the flush re-embeds them in bulk.
 _EMBEDDING_FLUSH_INTERVAL = 30
 
-# Embedding batches between forced snapshot writes during build_embeddings(),
-# so a build that fails part-way keeps what it embedded (AGO-1046).  At the
-# OpenAI provider's batch of 256 this is about 5k chunks.
-_EMBEDDING_CHECKPOINT_EVERY = 20
+# Newly embedded chunks between forced snapshot writes during
+# build_embeddings(), so a build that fails part-way keeps what it embedded
+# (AGO-1046).  ``0`` disables checkpoints (one write at the end, as upstream).
+_EMBEDDING_CHECKPOINT_EVERY_CHUNKS = 5000
 
 
 class IndexManager:
@@ -85,8 +85,9 @@ class IndexManager:
             written at the next change after the interval, at each build
             checkpoint, at the end of a build, and by
             :meth:`persist_pending` (called on close).
-        checkpoint_every: Embedding batches between forced snapshot writes
-            during :meth:`build_embeddings`.
+        checkpoint_every_chunks: Newly embedded chunks between forced
+            snapshot writes during :meth:`build_embeddings` (checked after
+            each batch).  ``0`` disables checkpoints.
         clock: Monotonic clock for the interval; injectable for tests.
     """
 
@@ -106,7 +107,7 @@ class IndexManager:
         get_vectors: Callable[[], VectorIndex | None],
         set_vectors: Callable[[VectorIndex | None], None],
         save_interval_s: float = 0,
-        checkpoint_every: int = _EMBEDDING_CHECKPOINT_EVERY,
+        checkpoint_every_chunks: int = _EMBEDDING_CHECKPOINT_EVERY_CHUNKS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._fts = fts
@@ -122,7 +123,7 @@ class IndexManager:
         self._get_vectors = get_vectors
         self._set_vectors = set_vectors
         self._save_interval_s = save_interval_s
-        self._checkpoint_every = max(1, checkpoint_every)
+        self._checkpoint_every_chunks = max(0, checkpoint_every_chunks)
         self._clock = clock
 
         # Debounced snapshot state (AGO-1046).  Guarded by _write_lock.
@@ -217,12 +218,17 @@ class IndexManager:
             VectorIndex,
             VectorIndexCompatibilityError,
             snapshot_exists,
+            sweep_stale_temps,
         )
 
         if self._embeddings_path is None or self._embedding_provider is None:
             raise RuntimeError(
                 "_require_vectors() must be called before _load_vectors()"
             )
+
+        # First read from disk in this process: clear temp files a killed
+        # writer left behind (AGO-1046).
+        sweep_stale_temps(self._embeddings_path)
 
         if snapshot_exists(self._embeddings_path):
             try:
@@ -557,12 +563,19 @@ class IndexManager:
         current chunk matched is dropped.  A snapshot from another
         provider/model is refused by :meth:`VectorIndex.load` and rebuilt.
 
+        Thread-safety: the reconcile (reading the live index, copying the
+        reused rows, swapping in the new index) holds ``_write_lock``, so a
+        concurrent reindex or flush cannot shift rows under it.  Embedding
+        runs outside the lock; each batch's vectors are appended under it,
+        as in :meth:`flush_dirty_embeddings`.
+
         Args:
             force: If ``True``, rebuild from scratch even if a vector index
                 already exists on disk.
 
         Returns:
-            Number of chunks in the vector index afterwards.
+            Number of chunks newly embedded (``0`` when every chunk reused
+            a persisted vector).
 
         Raises:
             ValueError: If ``embedding_provider`` or ``embeddings_path`` is
@@ -578,11 +591,10 @@ class IndexManager:
 
         from markdown_vault_mcp.vector_index import VectorIndex
 
-        loaded: VectorIndex | None = None
         if not force:
-            loaded = self._load_vectors()
-            if loaded.count == 0:
-                loaded = None
+            # Reads the snapshot from disk when nothing is live yet; the
+            # live index is re-read under the lock below.
+            self._load_vectors()
 
         rows = self._fts.list_notes()
         num_notes = len(rows)
@@ -621,13 +633,15 @@ class IndexManager:
                 )
 
         vectors = VectorIndex(self._embedding_provider)
-        reconciled = loaded is not None
-        if loaded is not None:
-            texts, meta = self._reuse_loaded_rows(loaded, vectors, texts, meta)
-            # Release the loaded matrix before embedding starts: the reused
-            # rows are already copied into ``vectors``.
+        with self._write_lock:
+            loaded = None if force else self._get_vectors()
+            reconciled = loaded is not None and loaded.count > 0
+            if loaded is not None and reconciled:
+                texts, meta = self._reuse_loaded_rows(loaded, vectors, texts, meta)
+            # Swapping in the new index releases the loaded matrix before
+            # embedding starts: the reused rows are already copied.
             del loaded
-        self._set_vectors(vectors)
+            self._set_vectors(vectors)
 
         # Use provider-recommended batch size: defaults to 4 (FastEmbed/ONNX
         # memory safe) but OpenAI/Ollama can override to amortize HTTP
@@ -637,30 +651,48 @@ class IndexManager:
             vectors._provider, "recommended_batch_size", _EMBEDDING_BATCH_SIZE
         ) if hasattr(vectors, "_provider") else _EMBEDDING_BATCH_SIZE
         total = len(texts)
+        embedded = 0
+        since_checkpoint = 0
         skipped_paths: list[str] = []
-        for batch_no, start in enumerate(range(0, total, batch_size), 1):
+        for start in range(0, total, batch_size):
             end = min(start + batch_size, total)
             batch_texts = texts[start:end]
             batch_meta = meta[start:end]
             # A single chunk over the provider's token cap is dropped and
             # named; the rest of the batch still lands (AGO-576).
+            raw: list[list[float]] = []
             while batch_texts:
                 try:
-                    vectors.add(batch_texts, batch_meta)
+                    # Embed outside the lock; append under it.
+                    raw = embed_in_token_batches(self._embedding_provider, batch_texts)
                     break
                 except EmbeddingRequestTooLargeError as exc:
-                    logger.warning("build_embeddings: skipping a chunk — %s", exc)
-                    skipped_paths.append(str(exc.path))
+                    logger.warning(
+                        "build_embeddings: skipping a chunk of %s — %s",
+                        batch_meta[exc.index].get("path"),
+                        exc,
+                    )
+                    skipped_paths.append(str(batch_meta[exc.index].get("path")))
                     del batch_texts[exc.index]
                     del batch_meta[exc.index]
+            if batch_texts:
+                with self._write_lock:
+                    vectors.add_vectors(raw, batch_meta)
+                embedded += len(batch_texts)
+                since_checkpoint += len(batch_texts)
             logger.info(
                 "build_embeddings: embedded chunks %d-%d of %d",
                 start + 1,
                 end,
                 total,
             )
-            if batch_no % self._checkpoint_every == 0 and end < total:
+            if (
+                self._checkpoint_every_chunks > 0
+                and since_checkpoint >= self._checkpoint_every_chunks
+                and end < total
+            ):
                 self._persist(vectors, force=True)
+                since_checkpoint = 0
                 logger.info(
                     "build_embeddings: checkpoint saved %d chunks", vectors.count
                 )
@@ -676,12 +708,12 @@ class IndexManager:
             self._persist(vectors, force=True)
             logger.info(
                 "build_embeddings: embedded %d chunks and saved %d",
-                total,
+                embedded,
                 vectors.count,
             )
         else:
             logger.info("build_embeddings: nothing to embed")
-        return vectors.count
+        return embedded
 
     def _reuse_loaded_rows(
         self,
