@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from markdown_vault_mcp.providers import (
     EmbeddingRequestTooLargeError,
@@ -30,6 +32,69 @@ class VectorIndexCompatibilityError(RuntimeError):
     """Raised when a persisted vector index is incompatible with current provider."""
 
 
+def snapshot_path(base: Path) -> Path:
+    """Return the one file a vector index is saved to for *base*.
+
+    Every reader and writer names the file through this function, so a
+    configured path with or without a suffix (``embeddings`` or
+    ``embeddings.npy``) names the same file everywhere (AGO-1046 D1).
+
+    Args:
+        base: The configured embeddings path.
+
+    Returns:
+        ``base`` with its suffix replaced by ``.npz``.
+    """
+    return base.with_suffix(".npz")
+
+
+def _legacy_paths(base: Path) -> tuple[Path, Path]:
+    """Return the pre-AGO-1046 two-file pair (``.npy`` matrix, ``.json`` rows)."""
+    return base.with_suffix(".npy"), base.with_suffix(".json")
+
+
+def snapshot_exists(base: Path) -> bool:
+    """Return whether a saved index exists for *base*, new file or legacy pair.
+
+    Args:
+        base: The configured embeddings path.
+
+    Returns:
+        ``True`` if :meth:`VectorIndex.load` has something to read.
+    """
+    if snapshot_path(base).exists():
+        return True
+    npy_path, json_path = _legacy_paths(base)
+    return npy_path.exists() and json_path.exists()
+
+
+def snapshot_row_count(base: Path) -> int | None:
+    """Return the row count of the saved index for *base* without its matrix.
+
+    Args:
+        base: The configured embeddings path.
+
+    Returns:
+        The number of rows, or ``None`` if nothing is saved.
+
+    Raises:
+        OSError, ValueError: If the saved file cannot be read.
+    """
+    path = snapshot_path(base)
+    if path.exists():
+        with np.load(str(path), allow_pickle=False) as archive:
+            payload = json.loads(archive["meta"].tobytes().decode("utf-8"))
+    else:
+        npy_path, json_path = _legacy_paths(base)
+        if not (npy_path.exists() and json_path.exists()):
+            return None
+        with json_path.open(encoding="utf-8") as fh:
+            payload = json.load(fh)
+    if isinstance(payload, list):
+        return len(payload)
+    return len(payload.get("rows", []))
+
+
 class VectorIndex:
     """Cosine-similarity vector index backed by numpy.
 
@@ -37,10 +102,11 @@ class VectorIndex:
     with normalised rows so that similarity queries reduce to a dot-product.
     A parallel ``list[dict]`` holds the per-row metadata.
 
-    The index is serialised as two sidecar files:
-
-    - ``{path}.npy`` — the embedding matrix.
-    - ``{path}.json`` — row metadata plus index metadata.
+    The index is serialised as one ``.npz`` file (see :func:`snapshot_path`)
+    holding ``matrix`` (the embedding matrix) and ``meta`` (the row and
+    index metadata as UTF-8 JSON bytes).  The file is replaced atomically,
+    so a reader sees one writer's whole index.  The pre-AGO-1046 two-file
+    format (``.npy`` + ``.json``) is still read when no ``.npz`` exists.
 
     Args:
         provider: Initialised :class:`~markdown_vault_mcp.providers.EmbeddingProvider`
@@ -75,11 +141,13 @@ class VectorIndex:
 
     @classmethod
     def load(cls, path: Path, provider: EmbeddingProvider) -> VectorIndex:
-        """Load a VectorIndex from sidecar files.
+        """Load a VectorIndex saved by :meth:`save`.
+
+        Reads :func:`snapshot_path` of *path*; if that file is absent,
+        falls back to the legacy pair ``.npy`` + ``.json``.
 
         Args:
-            path: Base path; files ``{path}.npy`` and ``{path}.json``
-                must exist.
+            path: The configured embeddings path.
             provider: Embedding provider to attach to the loaded index.
 
         Returns:
@@ -88,7 +156,7 @@ class VectorIndex:
 
         Raises:
             ImportError: If ``numpy`` is not installed.
-            FileNotFoundError: If either sidecar file is missing.
+            FileNotFoundError: If neither the file nor the legacy pair exists.
         """
         if not _NUMPY_AVAILABLE:
             raise ImportError(
@@ -96,12 +164,18 @@ class VectorIndex:
                 "Install it with: pip install 'markdown-vault-mcp[embeddings]'"
             )
 
-        npy_path = path.with_suffix(".npy")
-        json_path = path.with_suffix(".json")
-
-        embeddings: np.ndarray = np.load(str(npy_path))
-        with json_path.open("r", encoding="utf-8") as fh:
-            payload = json.load(fh)
+        npz_path = snapshot_path(path)
+        embeddings: np.ndarray
+        if npz_path.exists():
+            with np.load(str(npz_path), allow_pickle=False) as archive:
+                embeddings = archive["matrix"]
+                payload = json.loads(archive["meta"].tobytes().decode("utf-8"))
+        else:
+            npy_path, json_path = _legacy_paths(path)
+            embeddings = np.load(str(npy_path))
+            with json_path.open("r", encoding="utf-8") as fh:
+                payload = json.load(fh)
+            logger.info("VectorIndex.load: read the legacy pair at %s", npy_path)
 
         metadata: list[dict]
         expected_provider = provider.provider_name
@@ -408,25 +482,25 @@ class VectorIndex:
         return removed
 
     def save(self, path: Path) -> None:
-        """Persist the index to sidecar files.
+        """Persist the index to one file, replaced atomically.
 
-        Writes ``{path}.npy`` (the embedding matrix) and ``{path}.json``
-        (the metadata list).  An empty index is saved as a zero-row array.
+        Writes :func:`snapshot_path` of *path*: the matrix and the metadata
+        go to a uniquely named temporary file in the same directory, which
+        is flushed, fsynced and then moved over the target with
+        :func:`os.replace`.  Two writers never share a temporary file, and
+        a reader sees either the previous file or this one, whole.  An
+        empty index is saved as a zero-row array.
 
         Args:
-            path: Base path for the sidecar files.  Parent directory must
+            path: The configured embeddings path.  Parent directory must
                 exist.
         """
-        npy_path = path.with_suffix(".npy")
-        json_path = path.with_suffix(".json")
-
-        if self._embeddings.size == 0:
-            # Save a zero-shape array so load() can always read it back.
-            empty = np.empty((0, 0), dtype=np.float32)
-            np.save(str(npy_path), empty)
-        else:
-            np.save(str(npy_path), self._embeddings)
-
+        target = snapshot_path(path)
+        matrix = (
+            self._embeddings
+            if self._embeddings.size
+            else np.empty((0, 0), dtype=np.float32)
+        )
         payload = {
             "rows": self._metadata,
             "index_metadata": {
@@ -437,12 +511,23 @@ class VectorIndex:
                 ),
             },
         }
+        meta = np.frombuffer(
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"), dtype=np.uint8
+        )
 
-        with json_path.open("w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False)
+        tmp = target.with_name(f"{target.name}.tmp-{os.getpid()}-{uuid4().hex}")
+        try:
+            with tmp.open("wb") as fh:
+                np.savez(fh, matrix=matrix, meta=meta)
+                fh.flush()
+                os.fsync(fh.fileno())
+            tmp.replace(target)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
         logger.info(
             "VectorIndex.save: saved %d vectors to %s",
             self.count,
-            path,
+            target,
         )

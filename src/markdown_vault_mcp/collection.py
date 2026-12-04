@@ -102,9 +102,10 @@ class Collection:
         index_path: Path to the SQLite index file.  ``None`` (default) uses
             an in-memory database that is discarded when the object is
             collected.
-        embeddings_path: Base path for the ``{path}.npy`` and
-            ``{path}.json`` sidecar files.  ``None`` (default) means
-            semantic search is disabled.
+        embeddings_path: Configured embeddings path; the vector index is
+            saved to one ``.npz`` file named from it (see
+            :func:`~markdown_vault_mcp.vector_index.snapshot_path`).
+            ``None`` (default) means semantic search is disabled.
         embedding_provider: Provider used to generate embeddings.  Required
             when *embeddings_path* is set.
         read_only: When ``True`` (default), write operations raise

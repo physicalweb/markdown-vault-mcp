@@ -8,10 +8,8 @@ dependency injection and no back-reference to :class:`Collection`.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_mcp.fts_index import _derive_folder
@@ -26,6 +24,7 @@ from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from markdown_vault_mcp.fts_index import FTSIndex
     from markdown_vault_mcp.providers import EmbeddingProvider
@@ -52,7 +51,8 @@ class IndexManager:
         fts: The FTS index to populate and query.
         tracker: Hash-based change tracker for incremental reindexing.
         source_dir: Absolute path to the vault root directory.
-        embeddings_path: Base path for ``.npy`` / ``.json`` sidecar files.
+        embeddings_path: Configured embeddings path; the index is saved
+            to :func:`~markdown_vault_mcp.vector_index.snapshot_path` of it.
             ``None`` disables embedding support.
         embedding_provider: Provider used to generate embeddings.
         write_lock: Shared re-entrant lock serialising write operations.
@@ -139,6 +139,7 @@ class IndexManager:
         from markdown_vault_mcp.vector_index import (
             VectorIndex,
             VectorIndexCompatibilityError,
+            snapshot_exists,
         )
 
         if self._embeddings_path is None or self._embedding_provider is None:
@@ -146,8 +147,7 @@ class IndexManager:
                 "_require_vectors() must be called before _load_vectors()"
             )
 
-        npy_path = Path(str(self._embeddings_path) + ".npy")
-        if npy_path.exists():
+        if snapshot_exists(self._embeddings_path):
             try:
                 vi = VectorIndex.load(self._embeddings_path, self._embedding_provider)
                 self._set_vectors(vi)
@@ -613,23 +613,16 @@ class IndexManager:
         if vectors is not None:
             count = vectors.count
         else:
-            npy_path = Path(str(self._embeddings_path) + ".npy")
-            if npy_path.exists():
-                json_path = Path(str(self._embeddings_path) + ".json")
-                if json_path.exists():
-                    try:
-                        with json_path.open(encoding="utf-8") as fh:
-                            loaded_meta = json.load(fh)
-                        if isinstance(loaded_meta, list):
-                            count = len(loaded_meta)
-                        else:
-                            count = len(loaded_meta.get("rows", []))
-                    except (OSError, json.JSONDecodeError) as exc:
-                        logger.warning(
-                            "embeddings_status: could not read metadata from %s — %s",
-                            json_path,
-                            exc,
-                        )
+            from markdown_vault_mcp.vector_index import snapshot_row_count
+
+            try:
+                count = snapshot_row_count(self._embeddings_path) or 0
+            except (OSError, ValueError, KeyError) as exc:
+                logger.warning(
+                    "embeddings_status: could not read metadata from %s — %s",
+                    self._embeddings_path,
+                    exc,
+                )
 
         return {
             "available": True,

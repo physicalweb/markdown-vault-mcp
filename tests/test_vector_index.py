@@ -361,18 +361,17 @@ class TestVectorIndexPersistence:
         assert loaded.count == 0
         assert loaded.search("anything") == []
 
-    def test_save_creates_sidecar_files(
+    def test_save_creates_one_npz_file(
         self, mock_provider: MockEmbeddingProvider, tmp_path: Path
     ) -> None:
-        """save() writes both .npy and .json sidecar files."""
+        """save() writes one .npz file and no legacy sidecars (AGO-1046)."""
         index = VectorIndex(mock_provider)
         index.add(["hello"], [_make_meta("hello.md")])
         base = tmp_path / "idx"
 
         index.save(base)
 
-        assert (tmp_path / "idx.npy").exists()
-        assert (tmp_path / "idx.json").exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["idx.npz"]
 
     def test_load_missing_file_raises(
         self, mock_provider: MockEmbeddingProvider, tmp_path: Path
@@ -413,11 +412,7 @@ class TestVectorIndexPersistence:
         index = VectorIndex(mock_provider)
         index.add(["legacy"], [_make_meta("legacy.md")])
         base = tmp_path / "legacy_idx"
-        index.save(base)
-
-        legacy_payload = [_make_meta("legacy.md")]
-        with (tmp_path / "legacy_idx.json").open("w", encoding="utf-8") as fh:
-            json.dump(legacy_payload, fh)
+        _write_legacy_pair(index, base, payload=[_make_meta("legacy.md")])
 
         loaded = VectorIndex.load(base, mock_provider)
         assert loaded.count == 1
@@ -425,11 +420,14 @@ class TestVectorIndexPersistence:
     def test_load_raises_on_provider_model_mismatch(
         self, mock_provider: MockEmbeddingProvider, tmp_path: Path
     ) -> None:
-        """load() raises compatibility error when provider/model identity differs."""
+        """load() raises compatibility error when provider/model identity differs.
+
+        Against the legacy pair; the new file's twin is in TestSnapshotFile.
+        """
         index = VectorIndex(mock_provider)
         index.add(["alpha"], [_make_meta("alpha.md")])
         base = tmp_path / "compat_idx"
-        index.save(base)
+        _write_legacy_pair(index, base)
 
         json_path = tmp_path / "compat_idx.json"
         with json_path.open(encoding="utf-8") as fh:
@@ -499,3 +497,211 @@ class TestSearchByPath:
         index.add(texts, meta)
         results = index.search_by_path("doc0.md", limit=2)
         assert len(results) == 2
+
+
+# ---------------------------------------------------------------------------
+# One snapshot file, replaced atomically (AGO-1046 step 1)
+# ---------------------------------------------------------------------------
+
+
+def _write_legacy_pair(index: VectorIndex, base: Path, *, payload=None) -> None:
+    """Write *index* in the pre-AGO-1046 two-file format (``.npy`` + ``.json``)."""
+    import numpy as np
+
+    np.save(str(base.with_suffix(".npy")), index._embeddings)
+    if payload is None:
+        payload = {
+            "rows": index._metadata,
+            "index_metadata": {
+                "provider": index._provider.provider_name,
+                "model": index._provider.model_name,
+                "dimension": int(index._embeddings.shape[1]),
+            },
+        }
+    with base.with_suffix(".json").open("w", encoding="utf-8") as fh:
+        json.dump(payload, fh)
+
+
+class _ArrayWriteHook:
+    """Stand-in for ``vector_index.np`` that intercepts the matrix write.
+
+    Every attribute delegates to numpy, except ``save`` / ``savez`` (the
+    two ways an implementation can write the matrix), which call
+    ``on_write(target)`` before delegating, or after it when ``after``.
+    ``on_write`` may raise.
+    """
+
+    def __init__(self, on_write, *, after: bool = False) -> None:
+        import numpy as np
+
+        self._np = np
+        self._on_write = on_write
+        self._after = after
+
+    def __getattr__(self, name: str):
+        return getattr(self._np, name)
+
+    def _write(self, fn, target, *args, **kwargs):
+        if not self._after:
+            self._on_write(target)
+        result = fn(target, *args, **kwargs)
+        if self._after:
+            self._on_write(target)
+        return result
+
+    def save(self, target, *args, **kwargs):
+        return self._write(self._np.save, target, *args, **kwargs)
+
+    def savez(self, target, *args, **kwargs):
+        return self._write(self._np.savez, target, *args, **kwargs)
+
+
+def _assert_whole_index(loaded: VectorIndex, writers: list[VectorIndex]) -> None:
+    """Every loaded row's vector is the one its writer embedded for its content."""
+    import hashlib
+
+    import numpy as np
+
+    expected = {}
+    for n, w in enumerate(writers):
+        for meta, vec in zip(w._metadata, w._embeddings, strict=True):
+            expected[hashlib.sha256(meta["content"].encode()).hexdigest()] = (n, vec)
+    assert loaded.count > 0
+    assert loaded._embeddings.shape[0] == loaded.count
+    owners = set()
+    for i, meta in enumerate(loaded._metadata):
+        key = hashlib.sha256(meta["content"].encode()).hexdigest()
+        owner, vec = expected[key]
+        assert np.array_equal(loaded._embeddings[i], vec), (
+            f"row {i} ({meta['path']}) carries another writer's vector"
+        )
+        owners.add(owner)
+    assert len(owners) == 1, f"rows from more than one writer: {owners}"
+    assert loaded.count == writers[owners.pop()].count
+
+
+class TestSnapshotFile:
+    def test_alternating_writers_never_load_a_mixed_index(
+        self,
+        mock_provider: MockEmbeddingProvider,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """D3: two writers with equal row counts interleave; a load is one whole index."""
+        import markdown_vault_mcp.vector_index as vi_mod
+
+        a = VectorIndex(mock_provider)
+        a.add(["a one", "a two"], [_make_meta("A/1.md"), _make_meta("A/2.md")])
+        b = VectorIndex(mock_provider)
+        b.add(["b one", "b two"], [_make_meta("B/1.md"), _make_meta("B/2.md")])
+        base = tmp_path / "embeddings"
+
+        for first, second in [(a, b), (b, a), (a, b), (b, a)]:
+            fired = {"done": False}
+
+            def interleave(_target, second=second, fired=fired) -> None:
+                # Once the first writer's matrix is written, the second
+                # writer saves whole before the first finishes (a task roll).
+                if not fired["done"]:
+                    fired["done"] = True
+                    second.save(base)
+
+            monkeypatch.setattr(vi_mod, "np", _ArrayWriteHook(interleave, after=True))
+            first.save(base)
+            monkeypatch.undo()
+
+            loaded = VectorIndex.load(base, mock_provider)
+            _assert_whole_index(loaded, [a, b])
+
+    def test_save_interrupted_mid_write_keeps_previous_snapshot(
+        self,
+        mock_provider: MockEmbeddingProvider,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """D3b: a save that dies mid-write leaves the previous snapshot readable."""
+        import markdown_vault_mcp.vector_index as vi_mod
+
+        first = VectorIndex(mock_provider)
+        first.add(["kept one", "kept two"], [_make_meta("k1.md"), _make_meta("k2.md")])
+        base = tmp_path / "embeddings"
+        first.save(base)
+
+        second = VectorIndex(mock_provider)
+        second.add(["lost"], [_make_meta("lost.md")])
+
+        def die_mid_write(target) -> None:
+            if isinstance(target, str):
+                with open(target, "wb") as fh:  # noqa: PTH123 — np.save's own target
+                    fh.write(b"\x93NUMPY partial")
+            else:
+                target.write(b"PK partial")
+            raise OSError("No space left on device")
+
+        monkeypatch.setattr(vi_mod, "np", _ArrayWriteHook(die_mid_write))
+        with pytest.raises(OSError, match="No space"):
+            second.save(base)
+        monkeypatch.undo()
+
+        loaded = VectorIndex.load(base, mock_provider)
+        assert [m["path"] for m in loaded._metadata] == ["k1.md", "k2.md"]
+        _assert_whole_index(loaded, [first])
+        assert not [p for p in tmp_path.iterdir() if ".tmp-" in p.name]
+
+    def test_save_writes_one_npz_named_by_snapshot_path(
+        self, mock_provider: MockEmbeddingProvider, tmp_path: Path
+    ) -> None:
+        """One file, whatever suffix the configured base carries."""
+        from markdown_vault_mcp.vector_index import snapshot_path
+
+        index = VectorIndex(mock_provider)
+        index.add(["hello"], [_make_meta("hello.md")])
+        for base in (tmp_path / "idx", tmp_path / "embeddings.npy"):
+            index.save(base)
+            assert snapshot_path(base) == base.with_suffix(".npz")
+            assert snapshot_path(base).exists()
+            assert not base.with_suffix(".json").exists()
+            assert VectorIndex.load(base, mock_provider).count == 1
+
+    def test_load_falls_back_to_legacy_pair(
+        self, mock_provider: MockEmbeddingProvider, tmp_path: Path
+    ) -> None:
+        """An upstream user's ``.npy`` + ``.json`` pair still loads."""
+        index = VectorIndex(mock_provider)
+        index.add(
+            ["legacy one", "legacy two"], [_make_meta("l1.md"), _make_meta("l2.md")]
+        )
+        base = tmp_path / "embeddings"
+        _write_legacy_pair(index, base)
+
+        loaded = VectorIndex.load(base, mock_provider)
+        _assert_whole_index(loaded, [index])
+
+        # The next save writes the new file, which wins from then on.
+        loaded.delete_by_path("l2.md")
+        loaded.save(base)
+        assert VectorIndex.load(base, mock_provider).count == 1
+
+    def test_load_npz_raises_on_provider_model_mismatch(
+        self, mock_provider: MockEmbeddingProvider, tmp_path: Path
+    ) -> None:
+        """Control: the provider/model guard holds for the new file too."""
+        import numpy as np
+
+        from markdown_vault_mcp.vector_index import snapshot_path
+
+        index = VectorIndex(mock_provider)
+        index.add(["alpha"], [_make_meta("alpha.md")])
+        base = tmp_path / "compat_idx"
+        index.save(base)
+
+        with np.load(snapshot_path(base), allow_pickle=False) as z:
+            matrix = z["matrix"]
+            payload = json.loads(z["meta"].tobytes().decode("utf-8"))
+        payload["index_metadata"]["model"] = "another-model"
+        meta = np.frombuffer(json.dumps(payload).encode("utf-8"), dtype=np.uint8)
+        with snapshot_path(base).open("wb") as fh:
+            np.savez(fh, matrix=matrix, meta=meta)
+
+        with pytest.raises(VectorIndexCompatibilityError, match="mismatch"):
+            VectorIndex.load(base, mock_provider)

@@ -300,7 +300,8 @@ class SearchManager:
     Args:
         fts: The FTS index to query.
         source_dir: Absolute path to the vault root directory.
-        embeddings_path: Base path for ``.npy`` / ``.json`` sidecar files.
+        embeddings_path: Configured embeddings path (see
+            :func:`~markdown_vault_mcp.vector_index.snapshot_path`).
             ``None`` disables semantic search.
         embedding_provider: Provider used to generate embeddings.
         indexed_frontmatter_fields: Frontmatter keys promoted to
@@ -398,6 +399,7 @@ class SearchManager:
         from markdown_vault_mcp.vector_index import (
             VectorIndex,
             VectorIndexCompatibilityError,
+            snapshot_exists,
         )
 
         if self._embeddings_path is None or self._embedding_provider is None:
@@ -405,8 +407,7 @@ class SearchManager:
                 "_require_vectors() must be called before _load_vectors()"
             )
 
-        npy_path = Path(str(self._embeddings_path) + ".npy")
-        if npy_path.exists():
+        if snapshot_exists(self._embeddings_path):
             try:
                 self._vectors = VectorIndex.load(
                     self._embeddings_path, self._embedding_provider
