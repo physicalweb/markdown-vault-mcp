@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 # Threshold below which a document is not split (single chunk).
 _SHORT_DOC_LINES = 30
 
+# A fence line: three or more backticks or tildes, indented at most three
+# spaces (note_section._FENCE, the same rule; AGO-1092).
+_RE_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
 
 @runtime_checkable
 class ChunkStrategy(Protocol):
@@ -190,7 +194,23 @@ class HeadingChunker:
         split_points: list[tuple[int, int, str]] = []
         max_level = max(levels)
         pat = re.compile(rf"^(#{{1,{max_level}}})\s+(.+)$")
+        # A heading line inside fenced code is code (AGO-1092): the fence rule
+        # is note_section.headings_of's, so the index's sections end where a
+        # read of the file says they do.
+        fence: tuple[str, int] | None = None
         for idx, line in enumerate(lines):
+            f = _RE_FENCE_OPEN.match(line)
+            if f:
+                run = f.group(1)
+                if fence is None:
+                    fence = (run[0], len(run))
+                elif (
+                    run[0] == fence[0] and len(run) >= fence[1] and line.strip() == run
+                ):
+                    fence = None
+                continue
+            if fence is not None:
+                continue
             m = pat.match(line.rstrip())
             if m:
                 level = len(m.group(1))

@@ -507,3 +507,19 @@ def test_a_shorter_number_does_not_open_a_longer_one(tmp_path):
     assert "body of part 9\n" in nc.content + "\n"
     assert "body of part 90" not in nc.content
     assert nc.content.startswith(f"[section opened by its opening words: {_long_heading(9)!r}]")
+
+
+def test_a_heading_inside_fenced_code_does_not_end_the_section(tmp_path):
+    """AGO-1092: a '## x' line in a fence (compaction-basic.md's 'Model Experience') is code, not a heading."""
+    body = (
+        "# Doc\n"
+        + "\n".join(["intro"] * 12)
+        + "\n## Model Experience\n" + "before the fence\n" * 12 + "```markdown\n## Primary Request and Intent\n"
+        + "fenced text\n```\nafter the fence\n## Next\n" + "next body\n" * 6
+    )
+    mgr = _mgr_for(tmp_path, body)
+    nc = mgr.read("a.md", section="Model Experience")
+    assert "## Primary Request and Intent" in nc.content
+    assert "after the fence" in nc.content
+    assert "next body" not in nc.content
+

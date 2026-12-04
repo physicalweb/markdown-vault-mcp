@@ -532,3 +532,71 @@ class TestHeadingChunkerEmptySection:
         assert "Empty B" not in headings
         assert "Empty C" not in headings
         assert "Content Section" in headings
+
+
+# ---------------------------------------------------------------------------
+# AGO-1092: a heading line inside fenced code does not split a section
+# ---------------------------------------------------------------------------
+
+
+def _fenced_doc(fence: str = "```", inner: str = "~~~~") -> str:
+    return (
+        "# Doc\n"
+        + "intro\n" * 30
+        + "## Model Experience\n"
+        + "before the fence\n" * 3
+        + f"{fence}markdown\n"
+        + "## Primary Request\n"
+        + "# Also not a heading\n"
+        + f"{inner}\n"
+        + "### deeper, still fenced\n"
+        + f"{fence}\n"
+        + "after the fence\n" * 3
+        + "## Next\n"
+        + "next body\n" * 3
+    )
+
+
+@pytest.mark.parametrize("max_words", [None, 400])
+def test_heading_inside_fence_does_not_split(max_words: int | None) -> None:
+    """AGO-1092: '## x' inside a fence is code, as headings_of reads it; the section runs past it."""
+    chunks = HeadingChunker(max_chunk_words=max_words).chunk(_fenced_doc(), {})
+    headings = [c.heading for c in chunks]
+    assert "Primary Request" not in headings
+    assert "Also not a heading" not in headings
+    section = "".join(c.content for c in chunks if c.heading == "Model Experience")
+    assert "## Primary Request" in section
+    assert "after the fence" in section
+    assert headings[-1] == "Next"
+
+
+@pytest.mark.parametrize(
+    ("fence", "inner"),
+    [("~~~", "```"), ("````", "```"), ("```", "~~~")],
+)
+def test_fence_closes_only_on_its_own_kind(fence: str, inner: str) -> None:
+    """A fence closes on a run of its own character at least as long (CommonMark; headings_of's rule)."""
+    chunks = HeadingChunker().chunk(_fenced_doc(fence, inner), {})
+    headings = [c.heading for c in chunks]
+    assert "Primary Request" not in headings
+    assert "deeper, still fenced" not in headings
+    assert "Next" in headings
+
+
+def test_oversize_section_refinement_skips_fenced_headings() -> None:
+    """The adaptive descent (H3, H4, ...) skips fenced headings too."""
+    body = (
+        "# Doc\n"
+        + "intro\n" * 30
+        + "## Big\n"
+        + "word " * 50
+        + "\n"
+        + "```\n### fenced three\nx\n```\n"
+        + "### Real Three\n"
+        + "word " * 50
+        + "\n"
+    )
+    chunks = HeadingChunker(max_chunk_words=60).chunk(body, {})
+    headings = [c.heading for c in chunks]
+    assert "fenced three" not in headings
+    assert "Real Three" in headings
