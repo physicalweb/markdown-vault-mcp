@@ -733,3 +733,179 @@ class TestRestartReconcile:
         ]
         assert sorted(provider.embedded) == sorted(expected)
         assert holder["vectors"].count == len(expected)
+
+
+# ---------------------------------------------------------------------------
+# Checkpoints and the debounced snapshot (AGO-1046 step 3)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def save_count(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count every VectorIndex.save (a write of the snapshot file)."""
+    pytest.importorskip("numpy")
+    from markdown_vault_mcp.vector_index import VectorIndex
+
+    calls = [0]
+    real_save = VectorIndex.save
+
+    def counting_save(self, path):
+        calls[0] += 1
+        return real_save(self, path)
+
+    monkeypatch.setattr(VectorIndex, "save", counting_save)
+    return calls
+
+
+def _edit(vault: Path, n: int) -> None:
+    (vault / "alpha.md").write_text(
+        f"---\ntitle: Alpha\n---\n# Alpha\n\nRevision {n}.\n", encoding="utf-8"
+    )
+
+
+def _saved_contents(base: Path) -> set[str]:
+    from markdown_vault_mcp.vector_index import VectorIndex
+    from tests.conftest import MockEmbeddingProvider
+
+    return {
+        m["content"] for m in VectorIndex.load(base, MockEmbeddingProvider())._metadata
+    }
+
+
+class TestSnapshotCheckpointsAndDebounce:
+    def test_build_failing_at_batch_k_keeps_checkpointed_batches(self, tmp_path: Path):
+        """D4: a build that dies at batch k keeps every checkpointed batch."""
+        pytest.importorskip("numpy")
+        from markdown_vault_mcp.vector_index import VectorIndex, snapshot_path
+        from tests.conftest import MockEmbeddingProvider
+
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        for i in range(30):
+            (vault / f"n{i:02d}.md").write_text(
+                f"---\ntitle: N{i}\n---\n# N{i}\n\nBody {i}.\n", encoding="utf-8"
+            )
+        (tmp_path / "vectors").mkdir()
+        k = 5  # batches that succeed before the provider fails
+
+        class _DiesAtBatchK(MockEmbeddingProvider):
+            calls = 0
+
+            def embed(self, texts):
+                type(self).calls += 1
+                if type(self).calls > k:
+                    raise RuntimeError("insufficient_quota")
+                return super().embed(texts)
+
+        batch = MockEmbeddingProvider().recommended_batch_size
+        mgr, _fts, _ = _start(vault, tmp_path, "1", _DiesAtBatchK(), checkpoint_every=2)
+        with pytest.raises(RuntimeError, match="insufficient_quota"):
+            mgr.build_embeddings()
+
+        base = tmp_path / "vectors" / "embeddings"
+        assert snapshot_path(base).exists()
+        saved = VectorIndex.load(base, MockEmbeddingProvider()).count
+        assert saved >= 2 * (k // 2) * batch
+
+        provider = _counting_provider()
+        mgr2, fts2, holder = _start(vault, tmp_path, "2", provider)
+        mgr2.build_embeddings()
+        total = sum(len(_chunk_texts(vault, r["path"])) for r in fts2.list_notes())
+        assert len(provider.embedded) == total - saved
+        assert holder["vectors"].count == total
+
+    def test_snapshot_writes_are_debounced_by_save_interval(
+        self, index_vault: Path, tmp_path: Path, save_count: list[int]
+    ):
+        """D5: within the interval, in-task changes only mark the snapshot pending."""
+        from markdown_vault_mcp.vector_index import VectorIndex
+        from tests.conftest import MockEmbeddingProvider
+
+        now = [1000.0]
+        base = tmp_path / "embeddings"
+        provider = MockEmbeddingProvider()
+        mgr, _fts, holder = _make_index_mgr(
+            index_vault,
+            tmp_path,
+            embeddings_path=base,
+            embedding_provider=provider,
+            save_interval_s=3600,
+            clock=lambda: now[0],
+        )
+        mgr.build_index()
+        holder["vectors"] = VectorIndex(provider)
+
+        for n in range(10):
+            _edit(index_vault, n)
+            mgr.reindex()
+            now[0] += 60
+        assert save_count[0] == 1
+
+        # The deferred flush is a save site too.
+        mgr.mark_dirty("beta.md")
+        mgr.flush_dirty_embeddings()
+        assert save_count[0] == 1
+
+        now[0] += 3600
+        _edit(index_vault, 10)
+        mgr.reindex()
+        assert save_count[0] == 2
+        assert "# Alpha\n\nRevision 10." in _saved_contents(base)
+
+        _edit(index_vault, 11)
+        mgr.reindex()
+        assert save_count[0] == 2
+        mgr.persist_pending()
+        assert save_count[0] == 3
+        assert "# Alpha\n\nRevision 11." in _saved_contents(base)
+        mgr.persist_pending()  # nothing pending: no write
+        assert save_count[0] == 3
+
+    def test_save_interval_zero_saves_on_every_change(
+        self, index_vault: Path, tmp_path: Path, save_count: list[int]
+    ):
+        """D5b: the default keeps upstream's save-every-time."""
+        from markdown_vault_mcp.vector_index import VectorIndex
+        from tests.conftest import MockEmbeddingProvider
+
+        provider = MockEmbeddingProvider()
+        mgr, _fts, holder = _make_index_mgr(
+            index_vault,
+            tmp_path,
+            embeddings_path=tmp_path / "embeddings",
+            embedding_provider=provider,
+        )
+        mgr.build_index()
+        holder["vectors"] = VectorIndex(provider)
+
+        for n in range(3):
+            _edit(index_vault, n)
+            mgr.reindex()
+        assert save_count[0] == 3
+
+    def test_collection_close_writes_a_pending_snapshot(self, tmp_path: Path):
+        """close() persists what the debounce held back."""
+        pytest.importorskip("numpy")
+        from markdown_vault_mcp.collection import Collection
+        from tests.conftest import MockEmbeddingProvider
+
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        (vault / "alpha.md").write_text("# Alpha\n\nFirst.\n", encoding="utf-8")
+        base = tmp_path / "embeddings"
+        col = Collection(
+            source_dir=vault,
+            embeddings_path=base,
+            embedding_provider=MockEmbeddingProvider(),
+            embeddings_save_interval_s=3600,
+        )
+        col.build_index()
+        col.build_embeddings()  # the end of a build always writes
+        assert "# Alpha\n\nFirst." in _saved_contents(base)
+
+        _edit(vault, 1)
+        col.reindex()
+        assert "# Alpha\n\nRevision 1." not in _saved_contents(base)
+
+        col.close()
+        assert "# Alpha\n\nRevision 1." in _saved_contents(base)

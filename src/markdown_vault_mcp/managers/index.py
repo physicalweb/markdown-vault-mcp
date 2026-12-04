@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_mcp.fts_index import _derive_folder
@@ -50,6 +51,11 @@ def _content_hash(text: str) -> str:
 # Write operations mark documents as dirty; the flush re-embeds them in bulk.
 _EMBEDDING_FLUSH_INTERVAL = 30
 
+# Embedding batches between forced snapshot writes during build_embeddings(),
+# so a build that fails part-way keeps what it embedded (AGO-1046).  At the
+# OpenAI provider's batch of 256 this is about 5k chunks.
+_EMBEDDING_CHECKPOINT_EVERY = 20
+
 
 class IndexManager:
     """Manages index building, reindexing, and embedding lifecycle.
@@ -73,6 +79,15 @@ class IndexManager:
             :class:`~markdown_vault_mcp.vector_index.VectorIndex` (or
             ``None``).
         set_vectors: Callback to set the vector index on the owner.
+        save_interval_s: Minimum seconds between in-task snapshot writes.
+            ``0`` (default) writes on every change, as upstream.  Within
+            the interval a change only marks the snapshot pending; it is
+            written at the next change after the interval, at each build
+            checkpoint, at the end of a build, and by
+            :meth:`persist_pending` (called on close).
+        checkpoint_every: Embedding batches between forced snapshot writes
+            during :meth:`build_embeddings`.
+        clock: Monotonic clock for the interval; injectable for tests.
     """
 
     def __init__(
@@ -90,6 +105,9 @@ class IndexManager:
         indexed_frontmatter_fields: list[str] | None = None,
         get_vectors: Callable[[], VectorIndex | None],
         set_vectors: Callable[[VectorIndex | None], None],
+        save_interval_s: float = 0,
+        checkpoint_every: int = _EMBEDDING_CHECKPOINT_EVERY,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._fts = fts
         self._tracker = tracker
@@ -103,6 +121,13 @@ class IndexManager:
         self._indexed_frontmatter_fields: list[str] = indexed_frontmatter_fields or []
         self._get_vectors = get_vectors
         self._set_vectors = set_vectors
+        self._save_interval_s = save_interval_s
+        self._checkpoint_every = max(1, checkpoint_every)
+        self._clock = clock
+
+        # Debounced snapshot state (AGO-1046).  Guarded by _write_lock.
+        self._last_save_at: float | None = None
+        self._snapshot_pending = False
 
         # Deferred embedding state.
         self._dirty_embeddings: set[str] = set()
@@ -132,6 +157,51 @@ class IndexManager:
                 "Embeddings require both 'embedding_provider' and "
                 "'embeddings_path' to be configured."
             )
+
+    def _persist(self, vectors: VectorIndex, *, force: bool = False) -> None:
+        """Write the snapshot now, or mark it pending (AGO-1046).
+
+        Every in-task save goes through here.  It writes when *force*, when
+        ``save_interval_s`` is ``0``, when nothing was written yet in this
+        process, or when the interval has passed since the last write;
+        otherwise it only marks the snapshot pending.  The snapshot is a
+        cache keyed by content (see :meth:`build_embeddings`), so a
+        held-back write costs the next start a re-embed, not correctness.
+
+        Args:
+            vectors: The live index to write.
+            force: Write regardless of the interval.
+
+        Raises:
+            Exception: Propagated from :meth:`VectorIndex.save`; the
+                snapshot then stays pending.
+        """
+        if self._embeddings_path is None:
+            return
+        with self._write_lock:
+            now = self._clock()
+            due = (
+                force
+                or self._save_interval_s <= 0
+                or self._last_save_at is None
+                or now - self._last_save_at >= self._save_interval_s
+            )
+            self._snapshot_pending = True
+            if not due:
+                return
+            vectors.save(self._embeddings_path)
+            self._last_save_at = now
+            self._snapshot_pending = False
+
+    def persist_pending(self) -> None:
+        """Write the snapshot if the debounce is holding a change back.
+
+        Called by :meth:`Collection.close`.
+        """
+        with self._write_lock:
+            vectors = self._get_vectors()
+            if self._snapshot_pending and vectors is not None:
+                self._persist(vectors, force=True)
 
     def _load_vectors(self) -> VectorIndex:
         """Load or return the cached VectorIndex.
@@ -252,7 +322,7 @@ class IndexManager:
                     purged += 1
 
             if purged and vectors is not None and self._embeddings_path is not None:
-                vectors.save(self._embeddings_path)
+                self._persist(vectors)
 
         # Count how many files were skipped due to required_frontmatter.
         all_files = list(self._source_dir.glob("**/*.md", **GLOB_SYMLINK_KWARGS))
@@ -434,7 +504,7 @@ class IndexManager:
 
             if vectors is not None and self._embeddings_path is not None:
                 try:
-                    vectors.save(self._embeddings_path)
+                    self._persist(vectors)
                 except Exception:
                     logger.exception(
                         "reindex: could not save the vector index to %s",
@@ -568,7 +638,7 @@ class IndexManager:
         ) if hasattr(vectors, "_provider") else _EMBEDDING_BATCH_SIZE
         total = len(texts)
         skipped_paths: list[str] = []
-        for start in range(0, total, batch_size):
+        for batch_no, start in enumerate(range(0, total, batch_size), 1):
             end = min(start + batch_size, total)
             batch_texts = texts[start:end]
             batch_meta = meta[start:end]
@@ -589,6 +659,11 @@ class IndexManager:
                 end,
                 total,
             )
+            if batch_no % self._checkpoint_every == 0 and end < total:
+                self._persist(vectors, force=True)
+                logger.info(
+                    "build_embeddings: checkpoint saved %d chunks", vectors.count
+                )
         if skipped_paths:
             logger.warning(
                 "build_embeddings: %d chunk(s) exceeded the embedding request "
@@ -598,7 +673,7 @@ class IndexManager:
             )
 
         if vectors.count > 0 or reconciled:
-            vectors.save(self._embeddings_path)
+            self._persist(vectors, force=True)
             logger.info(
                 "build_embeddings: embedded %d chunks and saved %d",
                 total,
@@ -841,7 +916,7 @@ class IndexManager:
                 if entry[1] is not None and entry[2]:
                     vectors.add_vectors(entry[1], entry[2])
 
-            vectors.save(self._embeddings_path)
+            self._persist(vectors)
             logger.debug("Flushed deferred embeddings for %d paths", len(paths))
 
     def cancel_flush_timer(self) -> None:

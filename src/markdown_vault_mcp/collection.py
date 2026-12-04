@@ -108,6 +108,9 @@ class Collection:
             ``None`` (default) means semantic search is disabled.
         embedding_provider: Provider used to generate embeddings.  Required
             when *embeddings_path* is set.
+        embeddings_save_interval_s: Minimum seconds between in-task writes
+            of the vector snapshot; ``0`` (default) writes on every change.
+            See :class:`~markdown_vault_mcp.managers.index.IndexManager`.
         read_only: When ``True`` (default), write operations raise
             :exc:`~markdown_vault_mcp.exceptions.ReadOnlyError`.
         state_path: Path to the hash-state JSON file used by
@@ -163,6 +166,7 @@ class Collection:
         snippet_words: int = 200,
         length_downweight_alpha: float = 0.25,
         max_chunk_words: int = 400,
+        embeddings_save_interval_s: float = 0,
     ) -> None:
         self._source_dir = source_dir
         self._index_path = index_path
@@ -244,6 +248,7 @@ class Collection:
             # only accessed at call-time, not during IndexManager.__init__.
             get_vectors=lambda: self._search_mgr.vectors,
             set_vectors=lambda v: setattr(self._search_mgr, "vectors", v),
+            save_interval_s=embeddings_save_interval_s,
         )
         # 3. SearchManager (receives IndexManager callbacks via constructor)
         self._search_mgr = SearchManager(
@@ -366,8 +371,10 @@ class Collection:
         if self._git_strategy is not None:
             self._git_strategy.flush()
 
-        # 3. Flush any deferred embedding updates.
+        # 3. Flush any deferred embedding updates, then write the snapshot
+        # the save interval held back (AGO-1046).
         self._index_mgr.flush_dirty_embeddings()
+        self._index_mgr.persist_pending()
 
         # 4. Close git strategy (flush push, etc.).
         if self._git_strategy is not None:
