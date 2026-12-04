@@ -291,6 +291,19 @@ class TestSearchTool:
         for r in data:
             assert r["path"].startswith("subfolder/")
 
+    @pytest.mark.usefixtures("_mcp_env")
+    async def test_zero_hit_search_returns_coverage_not_empty_list(self) -> None:
+        """AGO-954: a miss returns results, coverage and a note, not a bare []."""
+        server = make_server()
+        async with Client(server) as client:
+            result = await client.call_tool("search", {"query": "qqzzxv"})
+        data = json.loads(result.content[0].text)
+        assert isinstance(data, dict)
+        assert data["results"] == []
+        assert data["coverage"]["documents_indexed"] > 0
+        assert data["coverage"]["folder"] is None
+        assert data["note"].startswith("No match in ")
+
 
 class TestReadTool:
     """Test the read MCP tool."""

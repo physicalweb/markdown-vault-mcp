@@ -607,6 +607,15 @@ class TestAppToolData:
             data = _parse_tool_data(result)
             assert isinstance(data, list)
 
+    async def test_vault_search_app_tool_unchanged(self) -> None:
+        """AGO-954: the app's search still returns a list on a miss (its UI parses a JSON list)."""
+        server = make_server()
+        async with Client(server) as client:
+            result = await client.call_tool(
+                _hashed("vault_search"), {"query": "qqzzxv", "mode": "keyword"}
+            )
+            assert _parse_tool_data(result) == []
+
     async def test_domain_http_path_no_leading_slash(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

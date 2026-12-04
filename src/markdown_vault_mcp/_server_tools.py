@@ -292,7 +292,7 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         chunks_per_file: int | None = None,
         snippet_words: int | None = None,
         collection: Collection = Depends(get_collection),
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, Any]] | dict[str, Any]:
         """Find documents matching a query using full-text or semantic search.
 
         Search the collection. Default mode is "keyword" (FTS5/BM25). Pass
@@ -346,6 +346,21 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 the full section text.
               - score (float): Chunk-level score for this section.
 
+            When nothing matches, the result is instead one object, so a
+            miss can be told from text the index lacks (AGO-954):
+
+            - results (list): Empty.
+            - coverage (dict): What the search could reach: folder, mode,
+              filters, documents_indexed (under the folder),
+              newest_indexed_at (ISO UTC, or null when not recorded),
+              files_on_disk, on_disk_not_indexed with up to five
+              on_disk_not_indexed_paths, changed_on_disk_since_indexed,
+              and embeddings (semantic/hybrid only: available,
+              chunk_count).
+            - note (str): One sentence from those numbers. When a file
+              under the folder is missing from the index or changed since
+              it was indexed, it says a miss there is not absence.
+
         Also useful for finding merge candidates during triage — if a
         close match exists for a new capture, prefer merging over
         creating a near-duplicate.
@@ -364,6 +379,15 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
             chunks_per_file=chunks_per_file,
             snippet_words=snippet_words,
         )
+        if not results:
+            cov = await asyncio.to_thread(
+                collection.search_coverage,
+                query=query,
+                folder=folder,
+                mode=mode,
+                filters=filters,
+            )
+            return {"results": [], **cov}
         return [asdict(r) for r in results]
 
     @mcp.tool(

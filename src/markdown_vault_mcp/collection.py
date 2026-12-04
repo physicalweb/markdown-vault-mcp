@@ -9,6 +9,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import dataclasses
+import datetime
 import logging
 import queue
 import re
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.git import PushOutcome
+from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.scanner import (
     ChunkStrategy,
     HeadingChunker,
@@ -45,7 +47,8 @@ from markdown_vault_mcp.types import (
     WriteCallback,
     WriteResult,
 )
-from markdown_vault_mcp.utils import effective_attachment_extensions
+from markdown_vault_mcp.utils import effective_attachment_extensions, is_path_excluded
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -64,6 +67,21 @@ _DEFAULT_STATE_FILENAME = "state.json"
 _PUSH_WAIT_S = 60.0
 
 _R = TypeVar("_R", WriteResult, EditResult)
+
+# A zero-hit search names at most this many files the index lacks (AGO-954).
+_COVERAGE_PATHS = 5
+
+
+def _utc(ts: float | None) -> str | None:
+    """Return epoch seconds as an ISO UTC stamp (``...Z``), or ``None``."""
+    if ts is None:
+        return None
+    stamp = datetime.datetime.fromtimestamp(ts, tz=datetime.UTC)
+    return stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _files(n: int) -> str:
+    return f"{n} file" if n == 1 else f"{n} files"
 
 
 def _resolve_chunk_strategy(strategy: str | ChunkStrategy) -> ChunkStrategy:
@@ -449,6 +467,141 @@ class Collection:
             chunks_per_file=chunks_per_file,
             snippet_words=snippet_words,
         )
+
+    def search_coverage(
+        self,
+        *,
+        query: str,
+        folder: str | None,
+        mode: Literal["keyword", "semantic", "hybrid"],
+        filters: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Say what a search over *folder* could reach, for a search that found nothing (AGO-954).
+
+        Compares the index's rows for the folder with the ``.md`` files on
+        disk under it (``exclude_patterns`` applied, nothing parsed), so a
+        miss can be told from a file the index lacks or holds stale.
+
+        Returns:
+            Dict with ``coverage`` (the counts) and ``note`` (one plain
+            sentence built from them).
+        """
+        self._ensure_initialized()
+        idx = self._fts.folder_coverage(folder)
+        indexed = {r["path"]: r for r in idx["rows"]}
+
+        on_disk = self._disk_files(folder)
+        not_indexed = [p for p in on_disk if p not in indexed]
+        changed = 0
+        for path in on_disk:
+            row = indexed.get(path)
+            if row is None:
+                continue
+            try:
+                mtime = (self._source_dir / path).stat().st_mtime
+                # mtime is the cheap screen; the bytes' hash against the indexed
+                # one decides, so a touched but unchanged file is not counted.
+                since = row["indexed_at"]
+                moved = (
+                    mtime > since if since is not None else mtime != row["modified_at"]
+                )
+                if (
+                    moved
+                    and compute_file_hash(self._source_dir / path)
+                    != row["content_hash"]
+                ):
+                    changed += 1
+            except OSError:
+                continue
+
+        embeddings = None
+        if mode in ("semantic", "hybrid"):
+            status = self.embeddings_status()
+            embeddings = {
+                "available": status["available"],
+                "chunk_count": status["chunk_count"],
+            }
+
+        coverage = {
+            "folder": folder,
+            "mode": mode,
+            "filters": filters,
+            "documents_indexed": idx["documents_indexed"],
+            "newest_indexed_at": _utc(idx["newest_indexed_at"]),
+            "files_on_disk": len(on_disk),
+            "on_disk_not_indexed": len(not_indexed),
+            "on_disk_not_indexed_paths": not_indexed[:_COVERAGE_PATHS],
+            "changed_on_disk_since_indexed": changed,
+            "embeddings": embeddings,
+        }
+        return {"coverage": coverage, "note": self._coverage_note(query, coverage)}
+
+    def _disk_files(self, folder: str | None) -> list[str]:
+        """Return the ``.md`` files under *folder* the index would hold, sorted (``""``: the root only)."""
+        root = self._source_dir.resolve()
+        if folder is None:
+            base, pattern = root, "**/*.md"
+        else:
+            base = (root / folder).resolve() if folder else root
+            pattern = "**/*.md" if folder else "*.md"
+            if not base.is_relative_to(root) or not base.is_dir():
+                return []
+        out = []
+        for p in base.glob(pattern, **GLOB_SYMLINK_KWARGS):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root).as_posix()
+            if not is_path_excluded(rel, self._exclude_patterns):
+                out.append(rel)
+        return sorted(out)
+
+    @staticmethod
+    def _coverage_note(query: str, cov: dict[str, Any]) -> str:
+        """Build the zero-hit note from the coverage numbers: indexed count and time first."""
+        folder = cov["folder"]
+        if (
+            folder is not None
+            and folder != ""
+            and cov["documents_indexed"] == 0
+            and cov["files_on_disk"] == 0
+        ):
+            return f"No folder {folder} in the index or on disk; list_folders names the folders."
+        where = (
+            "the whole vault"
+            if folder is None
+            else ("the vault root" if folder == "" else folder)
+        )
+        when = (
+            f"newest indexed {cov['newest_indexed_at']}"
+            if cov["newest_indexed_at"] is not None
+            else "index time not recorded"
+        )
+        note = f"No match in {cov['documents_indexed']} indexed documents under {where} ({when})."
+        missing, changed = (
+            cov["on_disk_not_indexed"],
+            cov["changed_on_disk_since_indexed"],
+        )
+        if missing or changed:
+            parts = []
+            if missing:
+                verb = "is" if missing == 1 else "are"
+                parts.append(
+                    f"{_files(missing)} on disk under {where} {verb} not in the index"
+                )
+            if changed:
+                since = (
+                    "has changed on disk since it was"
+                    if changed == 1
+                    else "have changed on disk since they were"
+                )
+                parts.append(f"{_files(changed)} {since} indexed")
+            note += " " + ", and ".join(parts) + ", so a miss there is not absence."
+        emb = cov["embeddings"]
+        if emb is not None and (not emb["available"] or emb["chunk_count"] == 0):
+            note += f" {cov['mode'].capitalize()} search found nothing because no embeddings are built (0 vectors)."
+        if cov["mode"] == "keyword" and len(re.findall(r"\w+", query)) >= 2:
+            note += " Keyword mode needs every word of the query in one section."
+        return note
 
     # ------------------------------------------------------------------
     # Read / list

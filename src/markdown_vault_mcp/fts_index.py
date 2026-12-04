@@ -6,6 +6,7 @@ import datetime
 import json
 import logging
 import sqlite3
+import time
 from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,11 @@ def _json_default(obj: Any) -> str:
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
+def _index_clock() -> float:
+    """Return the time a row is indexed at (a seam for tests; AGO-954)."""
+    return time.time()
+
+
 # DDL executed once on connection open.
 _SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -45,7 +51,8 @@ CREATE TABLE IF NOT EXISTS documents (
     frontmatter_json TEXT,
     content_hash TEXT NOT NULL,
     modified_at REAL NOT NULL,
-    chunk_count INTEGER NOT NULL DEFAULT 1
+    chunk_count INTEGER NOT NULL DEFAULT 1,
+    indexed_at REAL
 );
 
 CREATE TABLE IF NOT EXISTS sections (
@@ -236,7 +243,18 @@ def _open_connection(db_path: Path | str) -> sqlite3.Connection:
             logger.debug(
                 "fts_index: chunk_count column already added by concurrent process"
             )
-    # Migration: idx_sections_docid was added 2026-05-12 to back the
+    # Migration: indexed_at (when the row was written) was added 2026-12-04
+    # for a zero-hit search's coverage (AGO-954). Nullable: a row migrated
+    # from an older database reads NULL until it is next indexed.
+    if "indexed_at" not in cols:
+        try:
+            conn.execute("ALTER TABLE documents ADD COLUMN indexed_at REAL")
+            conn.commit()
+            logger.info("fts_index: migrated documents table — added indexed_at column")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc).lower():
+                raise
+        # Migration: idx_sections_docid was added 2026-05-12 to back the
     # correlated subquery on sections(document_id) used in keyword search
     # for start_line propagation. CREATE INDEX IF NOT EXISTS is idempotent.
     conn.execute(
@@ -320,8 +338,9 @@ class FTSIndex:
         cur.execute(
             """
             INSERT INTO documents (path, title, folder, frontmatter_json,
-                                   content_hash, modified_at, chunk_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                                   content_hash, modified_at, chunk_count,
+                                   indexed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 note.path,
@@ -331,6 +350,7 @@ class FTSIndex:
                 note.content_hash,
                 note.modified_at,
                 len(note.chunks),
+                _index_clock(),
             ),
         )
         if cur.lastrowid is None:
@@ -847,6 +867,32 @@ class FTSIndex:
                 """
             )
         return [dict(row) for row in cur.fetchall()]
+
+    def folder_coverage(self, folder: str | None) -> dict[str, Any]:
+        """Return what the index holds for *folder*, for a zero-hit search (AGO-954).
+
+        The folder is matched as :meth:`list_notes` and search match it
+        (itself and its sub-folders; ``""`` is the root only; ``None`` the
+        whole index).
+
+        Returns:
+            Dict with ``documents_indexed``, ``newest_indexed_at`` (the max
+            non-null ``indexed_at``, epoch seconds, or ``None``) and
+            ``rows``: one dict per document with ``path``, ``content_hash``,
+            ``modified_at`` and ``indexed_at``.
+        """
+        sql = "SELECT path, content_hash, modified_at, indexed_at FROM documents"
+        params: tuple[str, ...] = ()
+        if folder is not None:
+            sql += " WHERE folder = ? OR folder LIKE ? ESCAPE '\\'"
+            params = (folder, _escape_like(folder) + "/%")
+        rows = [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+        stamps = [r["indexed_at"] for r in rows if r["indexed_at"] is not None]
+        return {
+            "documents_indexed": len(rows),
+            "newest_indexed_at": max(stamps) if stamps else None,
+            "rows": rows,
+        }
 
     def list_folders(self) -> list[str]:
         """Return all distinct folder values across the index.

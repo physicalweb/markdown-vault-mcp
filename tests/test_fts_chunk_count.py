@@ -132,3 +132,39 @@ def test_migration_adds_column_to_pre_existing_db(tmp_path):
         "SELECT chunk_count FROM documents WHERE path = 'legacy.md'"
     ).fetchone()
     assert row["chunk_count"] == 1
+
+
+def test_indexed_at_migration_adds_column(tmp_path):
+    """AGO-954: an old-schema database gains indexed_at; old rows read NULL, and coverage says so."""
+    db_path = tmp_path / "old.sqlite3"
+    legacy = sqlite3.connect(db_path)
+    legacy.executescript(
+        """
+        CREATE TABLE documents (
+            id INTEGER PRIMARY KEY,
+            path TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL,
+            folder TEXT NOT NULL DEFAULT '',
+            frontmatter_json TEXT,
+            content_hash TEXT NOT NULL,
+            modified_at REAL NOT NULL,
+            chunk_count INTEGER NOT NULL DEFAULT 1
+        );
+        INSERT INTO documents (path, title, content_hash, modified_at)
+        VALUES ('legacy.md', 'Legacy', 'x', 0.0);
+        """
+    )
+    legacy.commit()
+    legacy.close()
+
+    fts = FTSIndex(db_path=db_path)
+    cols = [
+        r["name"] for r in fts._conn.execute("PRAGMA table_info(documents)").fetchall()
+    ]
+    assert "indexed_at" in cols
+    cov = fts.folder_coverage(None)
+    assert cov["documents_indexed"] == 1
+    assert cov["newest_indexed_at"] is None
+    assert cov["rows"][0]["indexed_at"] is None
+    fts.upsert_note(_make_note(tmp_path, "new.md", "# New\n\nbody\n"))
+    assert fts.folder_coverage(None)["newest_indexed_at"] is not None
