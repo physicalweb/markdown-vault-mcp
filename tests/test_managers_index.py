@@ -561,3 +561,175 @@ def test_start_line_propagated_to_vector_metadata(tmp_path):
         f"fixture should produce multiple chunks; got starts={starts}.  "
         "If HeadingChunker.short_doc_lines changed, pad the fixture."
     )
+
+
+# ---------------------------------------------------------------------------
+# Restart reconcile: a persisted snapshot is a cache keyed by content
+# (AGO-1046 step 2)
+# ---------------------------------------------------------------------------
+
+
+def _counting_provider():
+    """A MockEmbeddingProvider that records every text it embeds."""
+    from tests.conftest import MockEmbeddingProvider
+
+    class _Counting(MockEmbeddingProvider):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embedded: list[str] = []
+
+        def embed(self, texts):
+            self.embedded.extend(texts)
+            return super().embed(texts)
+
+    return _Counting()
+
+
+def _start(vault: Path, root: Path, name: str, provider, **overrides):
+    """One task start: a fresh FTS, tracker and vector holder on a shared path.
+
+    The embeddings path is shared across starts (the persisted volume);
+    everything else is per start (the fresh clone and in-memory index).
+    """
+    state = root / f"start-{name}"
+    state.mkdir()
+    mgr, fts, holder = _make_index_mgr(
+        vault,
+        state,
+        embeddings_path=root / "vectors" / "embeddings",
+        embedding_provider=provider,
+        **overrides,
+    )
+    mgr.build_index()
+    return mgr, fts, holder
+
+
+def _rows(holder: dict) -> list[tuple[dict, object]]:
+    vi = holder["vectors"]
+    return list(zip(vi._metadata, vi._embeddings, strict=True))
+
+
+def _chunk_texts(vault: Path, rel: str) -> list[str]:
+    from markdown_vault_mcp.scanner import parse_note
+
+    return [c.content for c in parse_note(vault / rel, vault, HeadingChunker()).chunks]
+
+
+class TestRestartReconcile:
+    @pytest.fixture()
+    def root(self, tmp_path: Path) -> Path:
+        pytest.importorskip("numpy")
+        (tmp_path / "vectors").mkdir()
+        return tmp_path
+
+    def test_restart_reembeds_only_changed_chunks_and_drops_deleted(
+        self, index_vault: Path, root: Path, caplog: pytest.LogCaptureFixture
+    ):
+        """D2: the restart embeds the edited file's new chunks, nothing else."""
+        import logging
+
+        import numpy as np
+
+        mgr1, _, first = _start(index_vault, root, "1", _counting_provider())
+        mgr1.build_embeddings()
+        before = {(m["path"], m["content"]): v for m, v in _rows(first)}
+        old_alpha = [m for m in first["vectors"]._metadata if m["path"] == "alpha.md"]
+        beta_rows = [m for m in first["vectors"]._metadata if m["path"] == "beta.md"]
+        assert old_alpha and beta_rows
+
+        (index_vault / "alpha.md").write_text(
+            "---\ntitle: Alpha\n---\n# Alpha\n\nA rewritten body.\n", encoding="utf-8"
+        )
+        (index_vault / "beta.md").unlink()
+
+        provider = _counting_provider()
+        mgr, _fts, second = _start(index_vault, root, "2", provider)
+        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.managers.index"):
+            mgr.build_embeddings()
+
+        new_alpha = _chunk_texts(index_vault, "alpha.md")
+        assert sorted(provider.embedded) == sorted(new_alpha)
+        rows = _rows(second)
+        assert not [m for m, _v in rows if m["path"] == "beta.md"]
+        assert sorted(m["content"] for m, _v in rows if m["path"] == "alpha.md") == (
+            sorted(new_alpha)
+        )
+        unchanged = [(m, v) for m, v in rows if m["path"] != "alpha.md"]
+        assert unchanged
+        for m, v in unchanged:
+            assert np.array_equal(v, before[(m["path"], m["content"])])
+        reused = len(unchanged)
+        dropped = len(old_alpha) + len(beta_rows)
+        assert (
+            f"build_embeddings: reconcile reused {reused}, embedded {len(new_alpha)}, "
+            f"dropped {dropped}"
+        ) in caplog.text
+
+        # The reconciled index is what the file now holds.
+        mgr3, _f3, third = _start(index_vault, root, "3", _counting_provider())
+        mgr3._load_vectors()
+        assert third["vectors"].count == len(rows)
+
+    def test_reconcile_reuses_vector_but_takes_current_path_and_heading(
+        self, index_vault: Path, root: Path
+    ):
+        """D2b: a moved file reuses its vectors under its new path and folder."""
+        mgr1, _, first = _start(index_vault, root, "1", _counting_provider())
+        mgr1.build_embeddings()
+
+        moved = index_vault / "moved"
+        moved.mkdir()
+        (index_vault / "notes" / "gamma.md").rename(moved / "gamma.md")
+
+        provider = _counting_provider()
+        mgr, _fts, second = _start(index_vault, root, "2", provider)
+        mgr.build_embeddings()
+
+        assert provider.embedded == []
+        paths = {m["path"] for m in second["vectors"]._metadata}
+        assert "notes/gamma.md" not in paths
+        gamma = [
+            m for m in second["vectors"]._metadata if m["path"] == "moved/gamma.md"
+        ]
+        assert gamma
+        assert all(m["folder"] == "moved" for m in gamma)
+        assert second["vectors"].count == first["vectors"].count
+
+    def test_reconcile_reuses_one_vector_for_identical_chunks_in_two_files(
+        self, index_vault: Path, root: Path
+    ):
+        """D2c: two files with the same chunk keep both rows, from one hash."""
+        import hashlib
+
+        body = "---\ntitle: Twin\n---\n# Twin\n\nThe same words in two places.\n"
+        (index_vault / "twin1.md").write_text(body, encoding="utf-8")
+        (index_vault / "twin2.md").write_text(body, encoding="utf-8")
+
+        mgr1, _, _first = _start(index_vault, root, "1", _counting_provider())
+        mgr1.build_embeddings()
+
+        provider = _counting_provider()
+        mgr, _fts, second = _start(index_vault, root, "2", provider)
+        mgr.build_embeddings()
+
+        assert provider.embedded == []
+        twins = [m for m in second["vectors"]._metadata if m["path"].startswith("twin")]
+        assert {m["path"] for m in twins} == {"twin1.md", "twin2.md"}
+        hashes = {hashlib.sha256(m["content"].encode()).hexdigest() for m in twins}
+        assert len(hashes) == len(twins) // 2
+
+    def test_reconcile_without_snapshot_embeds_every_chunk(
+        self, index_vault: Path, root: Path
+    ):
+        """Control: with no snapshot every current chunk is embedded once."""
+        provider = _counting_provider()
+        mgr, fts, holder = _start(index_vault, root, "1", provider)
+        mgr.build_embeddings()
+
+        expected = [
+            t
+            for row in fts.list_notes()
+            for t in _chunk_texts(index_vault, row["path"])
+        ]
+        assert sorted(provider.embedded) == sorted(expected)
+        assert holder["vectors"].count == len(expected)

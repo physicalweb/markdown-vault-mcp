@@ -8,6 +8,7 @@ dependency injection and no back-reference to :class:`Collection`.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 from typing import TYPE_CHECKING, Any
@@ -38,6 +39,12 @@ logger = logging.getLogger(__name__)
 # build_embeddings() — FastEmbed/ONNX can allocate pathologically large buffers
 # when the entire corpus is sent in one batch (see issue #159).
 _EMBEDDING_BATCH_SIZE = 4
+
+
+def _content_hash(text: str) -> str:
+    """Return the key a persisted vector is reused by: ``sha256(content)``."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
 
 # Seconds between automatic background flushes of dirty embeddings to disk.
 # Write operations mark documents as dirty; the flush re-embeds them in bulk.
@@ -473,12 +480,19 @@ class IndexManager:
     def build_embeddings(self, *, force: bool = False) -> int:
         """Build the vector index from all chunks currently in the FTS index.
 
+        Without *force*, a persisted snapshot is a cache keyed by content
+        (AGO-1046): each current chunk whose ``sha256(content)`` matches a
+        loaded row reuses that row's vector under the chunk's **current**
+        metadata, only the misses are embedded, and every loaded row no
+        current chunk matched is dropped.  A snapshot from another
+        provider/model is refused by :meth:`VectorIndex.load` and rebuilt.
+
         Args:
             force: If ``True``, rebuild from scratch even if a vector index
                 already exists on disk.
 
         Returns:
-            Total number of chunks embedded.
+            Number of chunks in the vector index afterwards.
 
         Raises:
             ValueError: If ``embedding_provider`` or ``embeddings_path`` is
@@ -494,20 +508,11 @@ class IndexManager:
 
         from markdown_vault_mcp.vector_index import VectorIndex
 
-        if force:
-            vi = VectorIndex(self._embedding_provider)
-            self._set_vectors(vi)
-        else:
-            self._load_vectors()
-            vectors = self._get_vectors()
-            if vectors is None:
-                raise ValueError("Failed to load vector index after _load_vectors()")
-            if vectors.count > 0:
-                logger.info(
-                    "build_embeddings: index already exists (%d chunks), skipping",
-                    vectors.count,
-                )
-                return vectors.count
+        loaded: VectorIndex | None = None
+        if not force:
+            loaded = self._load_vectors()
+            if loaded.count == 0:
+                loaded = None
 
         rows = self._fts.list_notes()
         num_notes = len(rows)
@@ -545,9 +550,15 @@ class IndexManager:
                     len(texts),
                 )
 
-        vectors = self._get_vectors()
-        if vectors is None:
-            raise ValueError("Vector index unexpectedly None after initialisation")
+        vectors = VectorIndex(self._embedding_provider)
+        reconciled = loaded is not None
+        if loaded is not None:
+            texts, meta = self._reuse_loaded_rows(loaded, vectors, texts, meta)
+            # Release the loaded matrix before embedding starts: the reused
+            # rows are already copied into ``vectors``.
+            del loaded
+        self._set_vectors(vectors)
+
         # Use provider-recommended batch size: defaults to 4 (FastEmbed/ONNX
         # memory safe) but OpenAI/Ollama can override to amortize HTTP
         # round-trip overhead. Falls back to the legacy constant when the
@@ -586,12 +597,73 @@ class IndexManager:
                 sorted(set(skipped_paths)),
             )
 
-        if total > 0:
+        if vectors.count > 0 or reconciled:
             vectors.save(self._embeddings_path)
-            logger.info("build_embeddings: embedded and saved %d chunks", total)
+            logger.info(
+                "build_embeddings: embedded %d chunks and saved %d",
+                total,
+                vectors.count,
+            )
         else:
             logger.info("build_embeddings: nothing to embed")
-        return total
+        return vectors.count
+
+    def _reuse_loaded_rows(
+        self,
+        loaded: VectorIndex,
+        target: VectorIndex,
+        texts: list[str],
+        meta: list[dict[str, Any]],
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        """Copy into *target* every loaded vector a current chunk can reuse.
+
+        Loaded rows are keyed by ``sha256(content)``; each current chunk
+        that matches takes the loaded vector with its own current metadata
+        (path, title, folder, heading, start line), so two files with the
+        same chunk keep one row each.  Loaded rows whose content no current
+        chunk has are dropped.
+
+        Args:
+            loaded: The index read from the snapshot.
+            target: The empty index to fill.
+            texts: Every current chunk's text.
+            meta: Every current chunk's metadata, parallel to *texts*.
+
+        Returns:
+            The texts and metadata of the chunks still to embed.
+        """
+        loaded_hashes = [_content_hash(m.get("content", "")) for m in loaded._metadata]
+        by_hash: dict[str, int] = {}
+        for row, key in enumerate(loaded_hashes):
+            by_hash.setdefault(key, row)
+
+        reused_rows: list[int] = []
+        reused_meta: list[dict[str, Any]] = []
+        miss_texts: list[str] = []
+        miss_meta: list[dict[str, Any]] = []
+        current_hashes: set[str] = set()
+        for text, chunk_meta in zip(texts, meta, strict=True):
+            key = _content_hash(text)
+            current_hashes.add(key)
+            hit = by_hash.get(key)
+            if hit is None:
+                miss_texts.append(text)
+                miss_meta.append(chunk_meta)
+            else:
+                reused_rows.append(hit)
+                reused_meta.append(chunk_meta)
+
+        if reused_rows:
+            target._embeddings = loaded._embeddings[reused_rows]
+            target._metadata = reused_meta
+        dropped = sum(1 for key in loaded_hashes if key not in current_hashes)
+        logger.info(
+            "build_embeddings: reconcile reused %d, embedded %d, dropped %d",
+            len(reused_rows),
+            len(miss_texts),
+            dropped,
+        )
+        return miss_texts, miss_meta
 
     def embeddings_status(self) -> dict[str, Any]:
         """Return status information about the vector index.

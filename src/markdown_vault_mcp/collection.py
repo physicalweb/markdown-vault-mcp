@@ -562,8 +562,11 @@ class Collection:
             force: If ``True``, rebuild from scratch even if a vector index
                 already exists on disk.
 
+        Without *force*, a persisted index is reconciled with the current
+        chunks by content hash: only new or changed chunks are embedded.
+
         Returns:
-            Total number of chunks embedded.
+            Number of chunks in the vector index afterwards.
 
         Raises:
             ValueError: If ``embedding_provider`` or ``embeddings_path`` is

@@ -109,8 +109,9 @@ def make_collection_lifespan(config: CollectionConfig) -> Any:
         )
 
         # Build embeddings eagerly when an embedding provider is configured.
-        # build_embeddings() skips work if the vector index already exists on disk,
-        # so this is safe to call on every startup.
+        # build_embeddings() reconciles a persisted vector index with the
+        # current chunks by content hash and embeds only what changed, so
+        # this is safe to call on every startup (AGO-1046).
         if kwargs.get("embedding_provider") is not None:
             chunks_embedded = await asyncio.to_thread(collection.build_embeddings)
             logger.info("Embeddings ready: %d chunks", chunks_embedded)
