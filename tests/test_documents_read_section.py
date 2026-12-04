@@ -523,3 +523,41 @@ def test_a_heading_inside_fenced_code_does_not_end_the_section(tmp_path):
     assert "after the fence" in nc.content
     assert "next body" not in nc.content
 
+
+def _many_headings_doc(n: int, prefix: str = "Heading") -> str:
+    body = "# Map\n" + "\n".join(["intro"] * 12) + "\n"
+    for i in range(n):
+        body += f"## {prefix} {i} with a few more words\nbody {i}\n"
+    return body
+
+
+def test_miss_listing_of_thousands_of_headings_is_bounded(tmp_path):
+    """AGO-1093: past the budget the miss lists the first headings and says headings_only lists all."""
+    mgr = _mgr_for(tmp_path, _many_headings_doc(3000))
+    with pytest.raises(ValueError) as excinfo:
+        mgr.read("a.md", section="No Such Heading")
+    message = str(excinfo.value)
+    assert len(message) < 10_000
+    assert "all 3001 headings in this document" in message
+    assert "'Map'" in message
+    assert "'Heading 2999 with" not in message
+    assert "headings_only=true lists all 3001" in message
+
+
+def test_a_shared_opening_of_thousands_of_headings_is_bounded(tmp_path):
+    """AGO-1093: the several-openers listing is bounded the same way, and points at headings_only."""
+    mgr = _mgr_for(tmp_path, _many_headings_doc(3000))
+    with pytest.raises(ValueError) as excinfo:
+        mgr.read("a.md", section="Heading")
+    message = str(excinfo.value)
+    assert len(message) < 10_000
+    assert "3000 headings open with these words" in message
+    assert "headings_only=true lists all 3001" in message
+
+
+def test_miss_listing_just_past_the_budget_still_lists_every_heading(tmp_path):
+    """The 145 long headings of AGO-849 still all fit once shortened: no count line."""
+    mgr = _mgr_for(tmp_path, _long_heading_doc(145))
+    with pytest.raises(ValueError) as excinfo:
+        mgr.read("a.md", section="No Such Heading")
+    assert "more not listed" not in str(excinfo.value)

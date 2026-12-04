@@ -122,20 +122,41 @@ def _opening(heading: str, max_chars: int) -> str:
     return cut or heading[:max_chars]
 
 
-def _heading_listing(headings: list[str]) -> str:
-    """List *headings* by repr, each shortened to its opening words when the whole list passes the budget."""
+def _heading_listing(headings: list[str], *, in_doc: int | None = None) -> str:
+    """List *headings* by repr, each shortened to its opening words when the whole list passes the budget.
+
+    Shortened, a long list can still pass the budget (a 3,000-heading document); then only the first
+    headings that fit are listed, with how many are left out and that ``headings_only`` lists all
+    *in_doc* (the document's heading count; AGO-1093).
+    """
     listing = ", ".join(repr(h) for h in headings)
     if len(listing) <= _LISTING_BUDGET:
         return listing
     # Never left to a client's cut (AGO-849): shorten every heading to its opening words, say so,
     # and say that an opening opens the section.
     per = max(_LISTING_MIN_CHARS, _LISTING_BUDGET // len(headings) - 4)
-    return (
-        ", ".join(repr(_opening(h, per)) for h in headings)
+    shown: list[str] = []
+    used = 0
+    for h in headings:
+        item = repr(_opening(h, per))
+        if shown and used + 2 + len(item) > _LISTING_BUDGET:
+            break
+        shown.append(item)
+        used += len(item) + (2 if len(shown) > 1 else 0)
+    out = (
+        ", ".join(shown)
         + f". Headings longer than {per} characters are shown by their "
         "opening words; pass an opening as section= and it opens the one "
         "heading that starts with it"
     )
+    rest = len(headings) - len(shown)
+    if rest:
+        total = in_doc if in_doc is not None else len(headings)
+        out += (
+            f". These are the first {len(shown)} of {len(headings)}; {rest} more not listed "
+            f"(headings_only=true lists all {total})"
+        )
+    return out
 
 
 # AGO-1085's closing line rides reads that work, so its cost is bounded (review of 6c93140): at most
@@ -800,23 +821,24 @@ class DocumentManager:
         asked = _opening(heading, _ECHO_CHARS)
         if asked != heading:
             asked += "…"
+        # ALL the headings, counted (AGO-188), and the FILE's (Plan 323 §4.3): the list headings_only
+        # returns, so every heading shown is one that opens.
+        available = (
+            [h.text for h in heads] if heads is not None else self._fts.list_section_headings(path, limit=None)
+        )
         if numbered:
             raise ValueError(
                 f"Section '{asked}' opens no single heading in {path}: {len(numbered)} headings carry "
-                f"the number {number}{_SECTION_ONE_RULE}" + _heading_listing([h.text for h in numbered])
+                f"the number {number}{_SECTION_ONE_RULE}"
+                + _heading_listing([h.text for h in numbered], in_doc=len(available))
             )
         if len(openers) > 1:
             # Several headings open with these words: name those and nothing else — under the same
             # budget, since a short opening ("2.") can be shared by most of a long map's headings.
             raise ValueError(
                 f"Section '{asked}' opens no single heading in {path}: {len(openers)} headings open "
-                f"with these words{_SECTION_ONE_RULE}" + _heading_listing(openers)
+                f"with these words{_SECTION_ONE_RULE}" + _heading_listing(openers, in_doc=len(available))
             )
-        # ALL the headings, counted (AGO-188), and the FILE's (Plan 323 §4.3): the list headings_only
-        # returns, so every heading shown is one that opens.
-        available = (
-            [h.text for h in heads] if heads is not None else self._fts.list_section_headings(path, limit=None)
-        )
         if available:
             raise ValueError(
                 f"Section '{asked}' is not in {path}{_SECTION_MISS_RULE}, all {len(available)} headings "
