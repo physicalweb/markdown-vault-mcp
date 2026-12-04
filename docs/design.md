@@ -273,6 +273,19 @@ focused result) still benefits from biasing toward short focused docs.
 Replaces the per-path cap from PR #433 (`_apply_chunks_per_doc_cap`),
 which thinned duplicates but did not group them.
 
+**A zero-hit search says what it could reach** (AGO-954, Agora Plan 321). The
+`search` tool returns the plain result list on any hit; on no hit it returns one
+object instead, `{results: [], coverage, note}`, so a miss can be told from text
+the index lacks. `coverage` counts the folder's indexed documents (the folder and
+its sub-folders, as search matches them), the newest `documents.indexed_at` (a
+nullable column stamped at every insert; an older database is migrated and reads
+`NULL` until re-indexed), the `.md` files on disk under the folder
+(`exclude_patterns` applied, nothing parsed), the ones the index lacks (up to five
+named), the indexed ones whose bytes changed since they were indexed (mtime newer
+than `indexed_at` as a screen, the content hash deciding), and, in semantic or
+hybrid mode, the embeddings' state. `note` is one sentence built from those
+numbers. `vault_search` and the CLI keep returning a list.
+
 **Non-goal:** No frontmatter-based ranking. The MCP must not require, recommend, or
 special-case any frontmatter convention on vault content (no `kind`, no `noindex`, no
 `boost`). Vault organisation is the user's choice; the server treats all `.md` files
@@ -317,6 +330,12 @@ satisfies `words(chunk) <= max_chunk_words` regardless of source structure,
 so embedding providers with context-window limits don't silently truncate.
 `max_chunk_words=None` preserves the legacy H1/H2-only behaviour with no
 word-budget enforcement.
+
+**Fenced code is not split** (AGO-1092): a heading line inside a fenced code
+block (a run of three or more backticks or tildes, closed by a line of only
+the same character at least as long) is code, at every split level, the rule
+`note_section.headings_of` reads the file by. A persistent index keeps its old
+sections until a reindex re-chunks the documents.
 
 **Future** (deferred):
 - `SlidingWindowChunker`: fixed-size overlapping windows with configurable
@@ -1261,7 +1280,9 @@ differently.
 Every read refusal names its rule, says nothing was read and gives one next act a
 resident can take (AGO-854): the section miss lists the file's headings (the list
 `headings_only` returns) under the AGO-849 budget, with the query echoed by at most its
-first 200 characters; a folder or extensionless path is refused as such, not as an
+first 200 characters; a list still past the budget once shortened (thousands of headings)
+lists the first headings that fit and closes with how many are left out and that
+`headings_only=true` lists all of them (AGO-1093); a folder or extensionless path is refused as such, not as an
 attachment extension; every tool's document-not-found names the indexed documents the
 path may mean; and the size caps no longer offer to raise an operator setting.
 

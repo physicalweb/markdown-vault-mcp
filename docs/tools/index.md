@@ -62,6 +62,8 @@ Find documents matching a query using full-text or semantic search.
 
 **Returns:** List of grouped result dicts ranked by relevance, one entry per file with up to `chunks_per_file` best-matching sections. Each entry contains: `path`, `title`, `folder`, `score` (max section score), `search_type`, `frontmatter`, and `sections` — a list of `{heading, content, score}` dicts sorted by score then document order.
 
+**On no match** the result is one object instead of an empty list: `{"results": [], "coverage": {...}, "note": "..."}`. `coverage` holds `folder`, `mode`, `filters`, `documents_indexed` (under the folder), `newest_indexed_at` (ISO UTC, or `null` when not recorded), `files_on_disk`, `on_disk_not_indexed` with up to five `on_disk_not_indexed_paths`, `changed_on_disk_since_indexed`, and `embeddings` (semantic/hybrid only: `available`, `chunk_count`). `note` is one sentence from those numbers; when a file under the folder is missing from the index or changed since it was indexed, it says a miss there is not absence.
+
 !!! note "Grouped result shape"
     Each file appears at most once in results, with up to `chunks_per_file` sections nested under `sections`. The top-level `score` is the maximum of the section scores (MaxP aggregation). Iterate `sections` to drill into individual matches.
 
