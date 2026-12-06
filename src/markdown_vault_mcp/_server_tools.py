@@ -1480,7 +1480,7 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 attachment becomes ~1.3 MB of tokens. For files larger than
                 ~100 KB, prefer ``create_upload_link(target_id)`` on HTTP/SSE
                 deployments — bytes flow over HTTP POST, not through context.
-            if_match: Optional etag obtained from a previous 'read' call.
+            if_match: Optional etag obtained from a previous 'read', 'write' or 'edit' call.
                 When provided, the write only proceeds if the file has not
                 been modified since that read (optimistic concurrency).
                 Omit to write unconditionally.
@@ -1606,7 +1606,7 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 document or line range. Get this via 'read'. Optional
                 when using line-range mode.
             new_text: Replacement text. May be longer or shorter.
-            if_match: Optional etag obtained from a previous 'read' call.
+            if_match: Optional etag obtained from a previous 'read', 'write' or 'edit' call.
                 When provided, the edit only proceeds if the file has not
                 been modified since that read (optimistic concurrency).
             line_start: First line to replace (1-based, inclusive).
