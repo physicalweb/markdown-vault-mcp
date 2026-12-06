@@ -37,6 +37,8 @@ class _ControlledProvider(MockEmbeddingProvider):
     def __init__(self) -> None:
         super().__init__()
         self.fail: BaseException | None = None
+        # When set, ``fail`` is raised only this many more times.
+        self.fail_times: int | None = None
         self.gate: threading.Event | None = None
         self.calls = 0
         self.entered = threading.Event()
@@ -46,7 +48,11 @@ class _ControlledProvider(MockEmbeddingProvider):
         if self.gate is not None:
             assert self.gate.wait(10), "test gate never opened"
         if self.fail is not None:
-            raise self.fail
+            if self.fail_times is None:
+                raise self.fail
+            if self.fail_times > 0:
+                self.fail_times -= 1
+                raise self.fail
         self.calls += 1
         return super().embed(texts)
 
@@ -74,16 +80,21 @@ def vault(tmp_path: Path) -> Path:
 def fast_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(index_module, "_STARTUP_RETRY_DELAYS_S", (0.05,))
     monkeypatch.setattr(index_module, "_QUOTA_RETRY_DELAY_S", 0.05)
+    monkeypatch.setattr(index_module, "_RATE_LIMIT_BATCH_DELAYS_S", (0.01, 0.01))
 
 
 def _collection(
-    vault: Path, tmp_path: Path, provider: _ControlledProvider
+    vault: Path,
+    tmp_path: Path,
+    provider: _ControlledProvider,
+    exclude_patterns: list[str] | None = None,
 ) -> Collection:
     col = Collection(
         source_dir=vault,
         embedding_provider=provider,
         embeddings_path=tmp_path / "vectors",
         read_only=False,
+        exclude_patterns=exclude_patterns,
     )
     col.build_index()
     return col
@@ -160,6 +171,8 @@ class TestStartupBuildFailsSoft:
         """After a quota refusal the wait is the quota delay, not the short backoff."""
         monkeypatch.setattr(index_module, "_STARTUP_RETRY_DELAYS_S", (60,))
         monkeypatch.setattr(index_module, "_QUOTA_RETRY_DELAY_S", 0.05)
+        # No in-batch re-send: a rate limit ends the attempt at once.
+        monkeypatch.setattr(index_module, "_RATE_LIMIT_BATCH_DELAYS_S", ())
         provider = _ControlledProvider()
         provider.fail = EmbeddingQuotaError("OpenAI API error 429: insufficient_quota")
         col = _collection(vault, tmp_path, provider)
@@ -314,3 +327,136 @@ class TestChangesDuringTheBuild:
         assert provider.calls == 1
         assert col._index_mgr.embeddings_state == "building"
         assert col._vectors is None
+
+    def test_a_build_finishing_after_a_timed_out_close_does_not_swap(
+        self, vault: Path, tmp_path: Path
+    ) -> None:
+        """One batch only: the stop is seen before the swap, not between batches."""
+        provider = _ControlledProvider()
+        provider.gate = threading.Event()
+        col = _collection(vault, tmp_path, provider)
+        col.start_background_embeddings()
+        assert provider.entered.wait(5)
+        col._index_mgr.stop_background_build(timeout=0.01)  # close's join times out
+        provider.gate.set()
+        thread = col._index_mgr._startup_thread
+        assert thread is not None
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        assert provider.calls == 1
+        assert col._vectors is None
+        assert not (tmp_path / "vectors.npy").exists()
+        col.close()
+
+
+class TestExcludePatternsDuringTheBuild:
+    """Review must-fix: with exclude_patterns, build_index made an index live."""
+
+    def test_pull_during_build_is_folded_in_and_nothing_saved_before_swap(
+        self, vault: Path, tmp_path: Path
+    ) -> None:
+        provider = _ControlledProvider()
+        provider.gate = threading.Event()
+        col = _collection(vault, tmp_path, provider, exclude_patterns=[".obsidian/**"])
+        try:
+            col.start_background_embeddings()
+            assert col._vectors is None
+            assert provider.entered.wait(5)
+            (vault / "beta.md").write_text("# Beta\n\nBlueberries are blue.\n")
+            col.reindex()  # a git pull's reindex while the build holds old beta
+
+            assert col._vectors is None
+            assert not (tmp_path / "vectors.npy").exists()
+            assert "beta.md" in col._index_mgr._dirty_embeddings
+
+            provider.gate.set()
+            _wait_for(lambda: _state(col) == "ready")
+            _wait_for(lambda: not col._index_mgr._dirty_embeddings)
+            rows = _vector_rows(col)
+            beta = " ".join(r["content"] for r in rows if r["path"] == "beta.md")
+            assert "Blueberries" in beta
+            assert "Bananas" not in beta
+        finally:
+            col.close()
+
+    def test_doc_excluded_during_build_leaves_no_vectors(
+        self, vault: Path, tmp_path: Path
+    ) -> None:
+        """A doc the exclude purge drops mid-build is dropped after the swap too."""
+        (vault / "drafts").mkdir()
+        (vault / "drafts" / "wip.md").write_text("# Wip\n\nWork in progress.\n")
+        provider = _ControlledProvider()
+        provider.gate = threading.Event()
+        col = _collection(vault, tmp_path, provider)
+        try:
+            col.start_background_embeddings()
+            assert provider.entered.wait(5)
+            # The configuration now excludes drafts/: the next reindex purges it.
+            col._index_mgr._exclude_patterns = ["drafts/**"]
+            col.reindex()
+            assert "drafts/wip.md" in col._index_mgr._dirty_embeddings
+
+            provider.gate.set()
+            _wait_for(lambda: _state(col) == "ready")
+            _wait_for(lambda: not col._index_mgr._dirty_embeddings)
+            paths = {r["path"] for r in _vector_rows(col)}
+            assert "drafts/wip.md" not in paths
+            assert "alpha.md" in paths
+        finally:
+            col.close()
+
+
+@pytest.mark.usefixtures("fast_retries")
+class TestRetryDetails:
+    def test_state_is_building_while_a_retry_runs(
+        self, vault: Path, tmp_path: Path
+    ) -> None:
+        provider = _ControlledProvider()
+        provider.fail = EmbeddingQuotaError("OpenAI API error 429: insufficient_quota")
+        col = _collection(vault, tmp_path, provider)
+        try:
+            col.start_background_embeddings()
+            _wait_for(lambda: _state(col) == "retrying")
+            provider.entered.clear()
+            provider.gate = threading.Event()
+            provider.fail = None
+            assert provider.entered.wait(5)  # the retry's batch is in flight
+            assert _state(col) == "building"
+            provider.gate.set()
+            _wait_for(lambda: _state(col) == "ready")
+        finally:
+            col.close()
+
+    def test_a_rate_limited_batch_is_resent_within_the_build(
+        self, vault: Path, tmp_path: Path, caplog
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="markdown_vault_mcp.managers.index")
+        provider = _ControlledProvider()
+        provider.fail = EmbeddingRateLimitError("OpenAI API error 429: rate")
+        provider.fail_times = 2
+        col = _collection(vault, tmp_path, provider)
+        try:
+            col.start_background_embeddings()
+            _wait_for(lambda: _state(col) == "ready")
+            assert "rate limited at chunks" in caplog.text
+            assert "EMBEDDINGS UNAVAILABLE" not in caplog.text
+            assert len(_vector_rows(col)) == 3
+        finally:
+            col.close()
+
+    def test_rate_limit_past_the_last_resend_ends_the_attempt(
+        self, vault: Path, tmp_path: Path, caplog
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="markdown_vault_mcp.managers.index")
+        provider = _ControlledProvider()
+        provider.fail = EmbeddingRateLimitError("OpenAI API error 429: rate")
+        provider.fail_times = 3  # two re-sends allowed by fast_retries
+        col = _collection(vault, tmp_path, provider)
+        try:
+            col.start_background_embeddings()
+            _wait_for(lambda: _state(col) == "ready")
+            assert "EMBEDDINGS UNAVAILABLE at startup (attempt 1)" in caplog.text
+            assert "EmbeddingRateLimitError" in caplog.text
+            assert "EMBEDDINGS READY after retry" in caplog.text
+        finally:
+            col.close()

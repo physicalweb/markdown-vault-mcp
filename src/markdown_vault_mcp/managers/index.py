@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,7 @@ from markdown_vault_mcp.exceptions import SemanticSearchUnavailableError
 from markdown_vault_mcp.fts_index import _derive_folder
 from markdown_vault_mcp.providers import (
     EmbeddingQuotaError,
+    EmbeddingRateLimitError,
     EmbeddingRequestTooLargeError,
     embed_in_token_batches,
 )
@@ -59,6 +61,11 @@ _STATE_READY = "ready"
 # then hourly.  After a quota refusal the wait is hourly and never tightens.
 _STARTUP_RETRY_DELAYS_S: tuple[int, ...] = (300, 900, 3600)
 _QUOTA_RETRY_DELAY_S = 3600
+
+# Seconds before each re-send of one batch the provider refused on a rate
+# limit (a 429 that is not a quota).  Past the last, the error ends the
+# build attempt, and the whole-build retry above takes over.
+_RATE_LIMIT_BATCH_DELAYS_S: tuple[float, ...] = (10, 30, 60)
 
 
 class _BuildCancelled(Exception):
@@ -258,17 +265,20 @@ class IndexManager:
         # before exclude_patterns were configured (upgrade scenario, #255).
         indexed_paths = {note.path for note in notes}
         if self._exclude_patterns:
-            vectors = self._get_vectors()
+            # While the startup build runs, no live index is touched, made
+            # or saved; purged paths wait in the dirty set (AGO-932).
+            gated = self.semantic_unavailable_reason() is not None
+            vectors = None if gated else self._get_vectors()
             if (
                 vectors is None
+                and not gated
                 and self._embedding_provider is not None
                 and self._embeddings_path is not None
-                and self.semantic_unavailable_reason() is None
             ):
                 self._load_vectors()
                 vectors = self._get_vectors()
 
-            purged = 0
+            purged_paths: list[str] = []
             for row in self._fts.list_notes():
                 if row["path"] not in indexed_paths and self._is_path_excluded(
                     row["path"]
@@ -276,9 +286,16 @@ class IndexManager:
                     self._fts.delete_by_path(row["path"])
                     if vectors is not None:
                         vectors.delete_by_path(row["path"])
-                    purged += 1
+                    purged_paths.append(row["path"])
 
-            if purged and vectors is not None and self._embeddings_path is not None:
+            if gated and purged_paths:
+                with self._embedding_flush_lock:
+                    self._dirty_embeddings.update(purged_paths)
+            if (
+                purged_paths
+                and vectors is not None
+                and self._embeddings_path is not None
+            ):
                 vectors.save(self._embeddings_path)
 
         # Count how many files were skipped due to required_frontmatter.
@@ -388,7 +405,12 @@ class IndexManager:
 
         # Phase 2: apply mutations (inside lock).
         with self._write_lock:
-            vectors = self._get_vectors()
+            # While the startup build runs, no live index is touched, made
+            # or saved: every path this reindex changes waits in the dirty
+            # set for the flush after the swap (AGO-932).  The gate cannot
+            # open mid-way: the swap takes _write_lock.
+            gated = self.semantic_unavailable_reason() is not None
+            vectors = None if gated else self._get_vectors()
 
             for path in changes.deleted:
                 self._fts.delete_by_path(path)
@@ -397,12 +419,13 @@ class IndexManager:
 
             # Purge stale excluded docs (issue #255).
             stale_excluded = 0
+            purged_paths: list[str] = []
             if self._exclude_patterns:
                 if (
                     vectors is None
+                    and not gated
                     and self._embedding_provider is not None
                     and self._embeddings_path is not None
-                    and self.semantic_unavailable_reason() is None
                 ):
                     self._load_vectors()
                     vectors = self._get_vectors()
@@ -412,6 +435,7 @@ class IndexManager:
                         self._fts.delete_by_path(row["path"])
                         if vectors is not None:
                             vectors.delete_by_path(row["path"])
+                        purged_paths.append(row["path"])
                         stale_excluded += 1
                 if stale_excluded:
                     logger.info(
@@ -471,11 +495,11 @@ class IndexManager:
 
             # While the startup build runs, its index may hold these paths'
             # old chunks: leave them in the dirty set, which the flush after
-            # the swap re-embeds or drops (AGO-932).  Under _write_lock, so
-            # the swap cannot slip between the check and the add.
-            if vectors is None and self.semantic_unavailable_reason() is not None:
+            # the swap re-embeds or drops (AGO-932).
+            if gated:
                 with self._embedding_flush_lock:
                     self._dirty_embeddings.update(changes.deleted)
+                    self._dirty_embeddings.update(purged_paths)
                     self._dirty_embeddings.update(path for path, _ in parsed)
 
             # Re-resolve vault-wide wikilinks.
@@ -634,10 +658,33 @@ class IndexManager:
             batch_meta = meta[start:end]
             # A single chunk over the provider's token cap is dropped and
             # named; the rest of the batch still lands (AGO-576).
+            rate_limited = 0
             while batch_texts:
                 try:
                     vectors.add(batch_texts, batch_meta)
                     break
+                except EmbeddingRateLimitError as exc:
+                    # Transient: wait and re-send the same batch (add() is
+                    # atomic).  Past the last delay the error ends the build.
+                    if rate_limited >= len(_RATE_LIMIT_BATCH_DELAYS_S):
+                        raise
+                    delay = _RATE_LIMIT_BATCH_DELAYS_S[rate_limited]
+                    rate_limited += 1
+                    logger.warning(
+                        "build_embeddings: rate limited at chunks %d-%d; "
+                        "re-sending in %s s (%d of %d) — %s",
+                        start + 1,
+                        end,
+                        delay,
+                        rate_limited,
+                        len(_RATE_LIMIT_BATCH_DELAYS_S),
+                        exc,
+                    )
+                    if stop is not None:
+                        if stop.wait(delay):
+                            raise _BuildCancelled from exc
+                    else:
+                        time.sleep(delay)
                 except EmbeddingRequestTooLargeError as exc:
                     logger.warning("build_embeddings: skipping a chunk — %s", exc)
                     skipped_paths.append(str(exc.path))
@@ -704,6 +751,10 @@ class IndexManager:
         if self._embedding_provider is None or self._embeddings_path is None:
             return
         with self._write_lock:
+            # Whatever an earlier call made live (build_index's exclude
+            # purge loads an index) is dropped: from here the build's swap
+            # is the only way an index goes live (AGO-932).
+            self._set_vectors(None)
             self._embeddings_state = _STATE_BUILDING
         self._startup_thread = threading.Thread(
             target=self._startup_build_loop,
@@ -729,6 +780,8 @@ class IndexManager:
         quota_seen = False
         while not self._startup_stop.is_set():
             attempt += 1
+            if attempt > 1:
+                self._embeddings_state = _STATE_BUILDING
             try:
                 count = self._startup_build_once()
             except _BuildCancelled:
@@ -760,7 +813,10 @@ class IndexManager:
                 )
             # Fold in the writes and pulls made while the build ran: their
             # paths waited in the dirty set.  A failure here is the flush's
-            # own (logged); the swapped-in index stays live.
+            # own (logged); the swapped-in index stays live.  Not after
+            # close() has asked the build to stop: close flushes itself.
+            if self._startup_stop.is_set():
+                return
             try:
                 self.flush_dirty_embeddings()
             except Exception:
@@ -807,11 +863,15 @@ class IndexManager:
                 "build_embeddings: index already exists (%d chunks), skipping",
                 loaded.count,
             )
+            if self._startup_stop.is_set():
+                raise _BuildCancelled
             self._swap_in(loaded, save=False)
             return loaded.count
 
         built = VectorIndex(self._embedding_provider)
         total = self._embed_all_into(built, stop=self._startup_stop)
+        if self._startup_stop.is_set():
+            raise _BuildCancelled
         self._swap_in(built, save=total > 0)
         return built.count
 
@@ -980,7 +1040,11 @@ class IndexManager:
         ] = []
         for path in paths:
             abs_path = self._source_dir / path
-            if abs_path.is_file() and path.endswith(".md"):
+            if (
+                abs_path.is_file()
+                and path.endswith(".md")
+                and not self._is_path_excluded(path)
+            ):
                 try:
                     note = parse_note(abs_path, self._source_dir, self._chunk_strategy)
                     texts = [c.content for c in note.chunks]
