@@ -2393,7 +2393,9 @@ class TestWriteToolsReturnEtag:
                     },
                 )
             ).data
-            assert set(first) == {"path", "replacements", "match_type", "etag"}
+            # pushed/push_error (push-on-write) and the read-back (Agora Plan
+            # 234) ride beside it; this test pins only the etag.
+            assert {"path", "replacements", "match_type", "etag"} <= set(first)
             reread = (await client.call_tool("read", {"path": "simple.md"})).data
             assert first["etag"] == reread["etag"]
             assert first["etag"] != read["etag"]
@@ -2417,10 +2419,10 @@ class TestWriteToolsReturnEtag:
         async with Client(server) as client:
             written = (
                 await client.call_tool(
-                    "write", {"path": "etag_note.md", "content": "# N\n"}
+                    "write", {"path": "etag_note.md", "content": "# N\n\nBody.\n"}
                 )
             ).data
-            assert set(written) == {"path", "created", "etag"}
+            assert {"path", "created", "etag"} <= set(written)
             read = (await client.call_tool("read", {"path": "etag_note.md"})).data
             assert written["etag"] == read["etag"]
 

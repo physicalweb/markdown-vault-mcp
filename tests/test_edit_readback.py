@@ -282,7 +282,10 @@ async def test_tool_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 "write", {"path": "x.png", "content_base64": "iVBORw0K"}
             )
         )
-    # No git here, so no commit; the keys appear only when set.
+    # No git here, so no commit; the keys appear only when set. The etag
+    # (AGO-388) rides beside the read-back; its value is pinned elsewhere.
+    written_etag = created.pop("etag")
+    assert len(written_etag) == 64
     assert created == {
         "path": "t.md",
         "created": True,
@@ -292,6 +295,7 @@ async def test_tool_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     }
     assert edited["diff"].endswith("@@ -1,2 +1,2 @@\n a\n-b\n+c\n")
     assert edited["lines"] == {"first": 2, "last": 2}
+    assert len(edited["etag"]) == 64 and edited["etag"] != written_etag
     assert "commit" not in edited and "diff_truncated" not in edited
-    # An attachment's result keeps its earlier shape.
-    assert set(attached) == {"path", "created", "pushed", "push_error"}
+    # An attachment's result keeps its earlier shape, with the etag.
+    assert set(attached) == {"path", "created", "pushed", "push_error", "etag"}
