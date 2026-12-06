@@ -61,12 +61,32 @@ def estimate_tokens(text: str) -> int:
     return max(1, (len(text) - non_ascii) // 4 + non_ascii)
 
 
+class EmbeddingQuotaError(RuntimeError):
+    """The provider refused because the account has no credits left.
+
+    OpenAI answers ``429`` with ``insufficient_quota``.  Not transient: a
+    retry succeeds only once someone tops the balance up (AGO-932).
+    """
+
+
+class EmbeddingRateLimitError(RuntimeError):
+    """The provider refused on a rate limit (a ``429`` that is not a quota).
+
+    Transient: a retry after a short wait is expected to succeed (AGO-932).
+    """
+
+
 def is_token_cap_error(exc: BaseException) -> bool:
     """Return ``True`` when *exc* is a provider refusal naming a token cap.
+
+    A rate-limit or quota ``429`` is never a token cap, although OpenAI's
+    rate-limit body names "tokens per min".
 
     Args:
         exc: The exception raised by :meth:`EmbeddingProvider.embed`.
     """
+    if isinstance(exc, (EmbeddingQuotaError, EmbeddingRateLimitError)):
+        return False
     return _TOKEN_CAP_ERROR_RE.search(str(exc)) is not None
 
 
@@ -421,7 +441,9 @@ class OpenAIProvider(EmbeddingProvider):
             List of embedding vectors in input order.
 
         Raises:
-            RuntimeError: If the OpenAI API returns an error response.
+            EmbeddingQuotaError: On a ``429`` naming ``insufficient_quota``.
+            EmbeddingRateLimitError: On any other ``429``.
+            RuntimeError: If the OpenAI API returns another error response.
         """
         payload = {"input": texts, "model": self._model}
         headers = {
@@ -439,9 +461,12 @@ class OpenAIProvider(EmbeddingProvider):
             )
 
         if response.status_code != 200:
-            raise RuntimeError(
-                f"OpenAI API error {response.status_code}: {response.text}"
-            )
+            message = f"OpenAI API error {response.status_code}: {response.text}"
+            if response.status_code == 429:
+                if "insufficient_quota" in response.text:
+                    raise EmbeddingQuotaError(message)
+                raise EmbeddingRateLimitError(message)
+            raise RuntimeError(message)
 
         data = response.json()
         # Sort by index to guarantee input order is preserved.

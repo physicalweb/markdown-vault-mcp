@@ -11,6 +11,8 @@ from markdown_vault_mcp.config import CollectionConfig
 from markdown_vault_mcp.providers import (
     DEFAULT_MAX_TOKENS_PER_REQUEST,
     EmbeddingProvider,
+    EmbeddingQuotaError,
+    EmbeddingRateLimitError,
     EmbeddingRequestTooLargeError,
     FastEmbedProvider,
     OllamaProvider,
@@ -598,3 +600,48 @@ class TestVectorIndexAddNamesPath:
         meta = [{"path": "doc.md"}] * 6
         assert index.add(texts, meta) == 6
         assert [len(c) for c in provider.calls] == [3, 3]
+
+
+class TestOpenAIProviderTypedRefusals:
+    """A 429 is typed: out of credits vs a rate limit (AGO-932)."""
+
+    _QUOTA_BODY = (
+        '{"error": {"message": "You exceeded your current quota, please check '
+        'your plan and billing details.", "type": "insufficient_quota", '
+        '"code": "insufficient_quota"}}'
+    )
+    _RATE_BODY = (
+        '{"error": {"message": "Rate limit reached for text-embedding-3-small '
+        'on tokens per min (TPM): Limit 1000000, Used 999000, Requested 200000.",'
+        ' "type": "tokens", "code": "rate_limit_exceeded"}}'
+    )
+
+    def _embed(self, status: int, text: str) -> None:
+        mock_client, _ = _make_httpx_mock(status_code=status, text=text)
+        with patch("httpx.Client", return_value=mock_client):
+            OpenAIProvider(api_key="sk-test").embed(["x"])
+
+    def test_insufficient_quota_raises_quota_error(self) -> None:
+        with pytest.raises(EmbeddingQuotaError, match="429"):
+            self._embed(429, self._QUOTA_BODY)
+
+    def test_other_429_raises_rate_limit_error(self) -> None:
+        with pytest.raises(EmbeddingRateLimitError, match="429"):
+            self._embed(429, self._RATE_BODY)
+
+    def test_other_status_stays_plain_runtime_error(self) -> None:
+        with pytest.raises(RuntimeError, match="500") as info:
+            self._embed(500, "boom")
+        assert not isinstance(
+            info.value, (EmbeddingQuotaError, EmbeddingRateLimitError)
+        )
+
+    def test_rate_limit_naming_tokens_is_not_a_token_cap(self) -> None:
+        """The TPM body names tokens and matches the cap pattern; it must not halve."""
+        with pytest.raises(EmbeddingRateLimitError) as info:
+            self._embed(429, self._RATE_BODY)
+        assert not is_token_cap_error(info.value)
+        # Control: the same text untyped would have been read as a token cap.
+        assert is_token_cap_error(
+            RuntimeError(f"OpenAI API error 429: {self._RATE_BODY}")
+        )
