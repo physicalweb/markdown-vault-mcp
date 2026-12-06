@@ -274,6 +274,7 @@ class Collection:
             link_manager=self._link_mgr,
             flush_embeddings=self._index_mgr.flush_dirty_embeddings,
             rebuild_embeddings=lambda: self._index_mgr.build_embeddings(force=True),
+            semantic_unavailable=self._index_mgr.semantic_unavailable_reason,
             chunks_per_file=chunks_per_file,
             snippet_words=snippet_words,
             length_downweight_alpha=length_downweight_alpha,
@@ -383,7 +384,9 @@ class Collection:
         if self._git_strategy is not None:
             self._git_strategy.flush()
 
-        # 3. Flush any deferred embedding updates.
+        # 3. Stop the startup embedding build, if one runs, then flush any
+        # deferred embedding updates (a no-op while the build never swapped in).
+        self._index_mgr.stop_background_build()
         self._index_mgr.flush_dirty_embeddings()
 
         # 4. Close git strategy (flush push, etc.).
@@ -731,6 +734,17 @@ class Collection:
         """
         self._ensure_initialized()
         return self._index_mgr.build_embeddings(force=force)
+
+    def start_background_embeddings(self) -> None:
+        """Build the vector index on a background thread (the server's startup).
+
+        Keyword search answers meanwhile; semantic search, hybrid search and
+        ``get_similar`` refuse with a named reason until the build swaps in,
+        and a failed build retries on a bounded backoff instead of ending
+        the process (AGO-932).  A no-op when embeddings are not configured.
+        """
+        self._ensure_initialized()
+        self._index_mgr.start_background_build()
 
     def embeddings_status(self) -> dict:
         """Return status information about the vector index.
@@ -1191,7 +1205,9 @@ class Collection:
         folder_count = len(folders)
 
         semantic_available = (
-            self._embedding_provider is not None and self._embeddings_path is not None
+            self._embedding_provider is not None
+            and self._embeddings_path is not None
+            and self._index_mgr.semantic_unavailable_reason() is None
         )
 
         exts = effective_attachment_extensions(self._attachment_extensions)

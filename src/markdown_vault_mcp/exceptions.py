@@ -64,3 +64,14 @@ class ConcurrentModificationError(MarkdownMCPError):
 
 class ConfigurationError(MarkdownMCPError):
     """Raised for invalid or unsupported configuration at startup."""
+
+
+class SemanticSearchUnavailableError(MarkdownMCPError, ValueError):
+    """Raised by semantic or hybrid search, or ``get_similar``, while no vector index is ready.
+
+    The server builds the vector index in the background at startup; the
+    build may still be running, or may have failed and be waiting to retry
+    (AGO-932).  Keyword search works meanwhile.  A ``ValueError``, so
+    callers that already treat a missing index as "no similar notes"
+    (``get_context``) keep doing so.
+    """

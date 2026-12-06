@@ -229,6 +229,7 @@ Regardless of which provider you choose:
 
 - **`MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` is required** to enable semantic search. Without it, only keyword search is available.
 - Embeddings are built automatically on first startup when a provider is configured. Subsequent starts load the persisted index from disk and only process changed files.
+- The server (`serve`) builds or loads the index on a background thread, so keyword search answers as soon as the full-text index is built. Until the vector index is ready, `mode="semantic"`, `mode="hybrid"` and `get_similar` return an error saying so, `stats` reports `semantic_search_available: false`, and `embeddings_status` gives `state: "building"`. If the build fails (for example the provider account is out of credits), the server stays up, logs a line starting `EMBEDDINGS UNAVAILABLE at startup`, reports `state: "retrying"`, and retries after 5 min, 15 min, 1 h, then hourly; after a quota refusal (`insufficient_quota`) it retries hourly. The CLI's `index` and `reindex` commands still build synchronously.
 - Use `mode="hybrid"` in search for best results — it combines keyword (BM25) and semantic (cosine similarity) scores using Reciprocal Rank Fusion.
 
 !!! note "Large vaults"
@@ -239,4 +240,4 @@ Regardless of which provider you choose:
 
     The ONNX batch size is tuned for the default `BAAI/bge-small-en-v1.5` model (512-token context). ONNX self-attention scales as O(batch × seq_len²) in RAM; long-context models require a much smaller batch size to avoid OOM — see issue [#306](https://github.com/pvliesdonk/markdown-vault-mcp/issues/306).
 
-    For very large vaults (thousands of notes), the first startup may take several minutes. If the process is interrupted mid-build, it will rebuild from scratch on the next startup — partial indices are never persisted.
+    For very large vaults (thousands of notes), the first build may take several minutes; keyword search works meanwhile. If the process is interrupted mid-build, it will rebuild from scratch on the next startup — partial indices are never persisted.

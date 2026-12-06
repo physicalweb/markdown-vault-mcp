@@ -21,6 +21,7 @@ from dataclasses import replace as _dc_replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
+from markdown_vault_mcp.exceptions import SemanticSearchUnavailableError
 from markdown_vault_mcp.types import (
     AttachmentInfo,
     BacklinkInfo,
@@ -314,6 +315,9 @@ class SearchManager:
             before semantic search.
         rebuild_embeddings: Callback to rebuild all embeddings from scratch
             (used when vector index compatibility fails).
+        semantic_unavailable: Callback returning why semantic search cannot
+            run now (the startup build is running or waiting to retry), or
+            ``None`` when it can (AGO-932).
     """
 
     def __init__(
@@ -329,6 +333,7 @@ class SearchManager:
         link_manager: LinkManager | None = None,
         flush_embeddings: Callable[[], None] | None = None,
         rebuild_embeddings: Callable[[], None] | None = None,
+        semantic_unavailable: Callable[[], str | None] | None = None,
         chunks_per_file: int = 2,
         snippet_words: int = 200,
         length_downweight_alpha: float = 0.25,
@@ -343,6 +348,7 @@ class SearchManager:
         self._link_manager = link_manager
         self._flush_embeddings = flush_embeddings or (lambda: None)
         self._rebuild_embeddings = rebuild_embeddings or (lambda: None)
+        self._semantic_unavailable = semantic_unavailable or (lambda: None)
         self._chunks_per_file = chunks_per_file
         self._snippet_words = snippet_words
         self._length_downweight_alpha = length_downweight_alpha
@@ -386,6 +392,12 @@ class SearchManager:
                 "Semantic search requires both 'embedding_provider' and "
                 "'embeddings_path' to be configured."
             )
+
+    def _require_semantic_ready(self) -> None:
+        """Raise the named refusal while the startup build gates semantic search."""
+        reason = self._semantic_unavailable()
+        if reason is not None:
+            raise SemanticSearchUnavailableError(reason)
 
     def _load_vectors(self) -> VectorIndex:
         """Load or return the cached VectorIndex.
@@ -567,6 +579,7 @@ class SearchManager:
 
         if mode == "semantic":
             self._require_vectors()
+            self._require_semantic_ready()
             return self._semantic_search(
                 query,
                 limit=limit,
@@ -578,6 +591,7 @@ class SearchManager:
 
         # hybrid
         self._require_vectors()
+        self._require_semantic_ready()
         return self._hybrid_search(
             query,
             limit=limit,
@@ -1159,6 +1173,8 @@ class SearchManager:
         Raises:
             ValueError: If no document exists at the given path, or
                 ``chunks_per_file`` < 1.
+            SemanticSearchUnavailableError: While the startup build of the
+                vector index runs or waits to retry.
         """
         self._validate_path(path)
         if self._fts.get_note(path) is None:
@@ -1169,6 +1185,7 @@ class SearchManager:
         if self._embedding_provider is None or self._embeddings_path is None:
             return []
 
+        self._require_semantic_ready()
         self._load_vectors()
         if self._vectors is None or self._vectors.count == 0:
             return []

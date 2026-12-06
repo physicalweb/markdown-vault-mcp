@@ -108,12 +108,14 @@ def make_collection_lifespan(config: CollectionConfig) -> Any:
             stats.chunks_indexed,
         )
 
-        # Build embeddings eagerly when an embedding provider is configured.
-        # build_embeddings() skips work if the vector index already exists on disk,
-        # so this is safe to call on every startup.
+        # Build embeddings on a background thread when a provider is configured.
+        # The server serves keyword search at once; semantic search answers with
+        # a named "not ready" until the build swaps its index in.  A failed build
+        # (a provider out of credits, a rate limit) is logged loudly and retried
+        # on a bounded backoff; it never ends the process (AGO-932).  An index
+        # already on disk is loaded instead of rebuilt.
         if kwargs.get("embedding_provider") is not None:
-            chunks_embedded = await asyncio.to_thread(collection.build_embeddings)
-            logger.info("Embeddings ready: %d chunks", chunks_embedded)
+            collection.start_background_embeddings()
 
         # Start background tasks (e.g. git pull loop) after index is built.
         collection.start()

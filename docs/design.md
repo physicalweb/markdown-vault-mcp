@@ -501,7 +501,13 @@ This ensures no work is lost on shutdown. The full lifecycle contract is:
 Collection(...)
   → sync_from_remote_before_index()   # git fetch + ff-only before first index
   → build_index()                     # build FTS index
-  → build_embeddings()                # build vector index (when configured)
+  → build_embeddings()                # build vector index (when configured);
+                                      # the server calls
+                                      # start_background_embeddings() instead:
+                                      # the build runs on a thread, semantic
+                                      # search refuses with a named reason
+                                      # until it swaps in, a failure retries
+                                      # on a bounded backoff (AGO-932)
   → start()                           # launch background pull loop
   → zero or more read/write operations
   → close()                           # stop pull loop, flush git, release SQLite

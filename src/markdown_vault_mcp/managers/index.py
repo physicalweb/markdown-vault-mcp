@@ -14,8 +14,10 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from markdown_vault_mcp.exceptions import SemanticSearchUnavailableError
 from markdown_vault_mcp.fts_index import _derive_folder
 from markdown_vault_mcp.providers import (
+    EmbeddingQuotaError,
     EmbeddingRequestTooLargeError,
     embed_in_token_batches,
 )
@@ -43,6 +45,31 @@ _EMBEDDING_BATCH_SIZE = 4
 # Seconds between automatic background flushes of dirty embeddings to disk.
 # Write operations mark documents as dirty; the flush re-embeds them in bulk.
 _EMBEDDING_FLUSH_INTERVAL = 30
+
+# The startup build's states (AGO-932).  ``idle``: no startup build was
+# started (library and CLI use), nothing is gated.  ``building`` and
+# ``retrying``: semantic search refuses with a named reason.  ``ready``: the
+# build's index is live.
+_STATE_IDLE = "idle"
+_STATE_BUILDING = "building"
+_STATE_RETRYING = "retrying"
+_STATE_READY = "ready"
+
+# Seconds before each retry of a failed startup build: 5 min, 15 min, 1 h,
+# then hourly.  After a quota refusal the wait is hourly and never tightens.
+_STARTUP_RETRY_DELAYS_S: tuple[int, ...] = (300, 900, 3600)
+_QUOTA_RETRY_DELAY_S = 3600
+
+
+class _BuildCancelled(Exception):
+    """The startup build was stopped between batches (the server closing)."""
+
+
+def _startup_retry_delay(attempt: int, *, quota_seen: bool) -> int:
+    """Seconds to wait after failed attempt number *attempt* (1-based)."""
+    if quota_seen:
+        return _QUOTA_RETRY_DELAY_S
+    return _STARTUP_RETRY_DELAYS_S[min(attempt, len(_STARTUP_RETRY_DELAYS_S)) - 1]
 
 
 class IndexManager:
@@ -101,6 +128,12 @@ class IndexManager:
         self._dirty_embeddings: set[str] = set()
         self._embedding_flush_timer: threading.Timer | None = None
         self._embedding_flush_lock = threading.Lock()
+
+        # Startup build state (AGO-932).
+        self._embeddings_state = _STATE_IDLE
+        self._last_build_error: str | None = None
+        self._startup_thread: threading.Thread | None = None
+        self._startup_stop = threading.Event()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -230,6 +263,7 @@ class IndexManager:
                 vectors is None
                 and self._embedding_provider is not None
                 and self._embeddings_path is not None
+                and self.semantic_unavailable_reason() is None
             ):
                 self._load_vectors()
                 vectors = self._get_vectors()
@@ -368,6 +402,7 @@ class IndexManager:
                     vectors is None
                     and self._embedding_provider is not None
                     and self._embeddings_path is not None
+                    and self.semantic_unavailable_reason() is None
                 ):
                     self._load_vectors()
                     vectors = self._get_vectors()
@@ -434,6 +469,15 @@ class IndexManager:
                         self._embeddings_path,
                     )
 
+            # While the startup build runs, its index may hold these paths'
+            # old chunks: leave them in the dirty set, which the flush after
+            # the swap re-embeds or drops (AGO-932).  Under _write_lock, so
+            # the swap cannot slip between the check and the add.
+            if vectors is None and self.semantic_unavailable_reason() is not None:
+                with self._embedding_flush_lock:
+                    self._dirty_embeddings.update(changes.deleted)
+                    self._dirty_embeddings.update(path for path, _ in parsed)
+
             # Re-resolve vault-wide wikilinks.
             self._fts.resolve_vault_wikilinks()
 
@@ -492,6 +536,10 @@ class IndexManager:
                 "_require_vectors() must be called before build_embeddings()"
             )
 
+        reason = self.semantic_unavailable_reason()
+        if reason is not None:
+            raise SemanticSearchUnavailableError(f"build_embeddings refused: {reason}")
+
         from markdown_vault_mcp.vector_index import VectorIndex
 
         if force:
@@ -509,6 +557,30 @@ class IndexManager:
                 )
                 return vectors.count
 
+        vectors = self._get_vectors()
+        if vectors is None:
+            raise ValueError("Vector index unexpectedly None after initialisation")
+        total = self._embed_all_into(vectors)
+        if total > 0:
+            vectors.save(self._embeddings_path)
+            logger.info("build_embeddings: embedded and saved %d chunks", total)
+        else:
+            logger.info("build_embeddings: nothing to embed")
+        return total
+
+    def _embed_all_into(
+        self, vectors: VectorIndex, *, stop: threading.Event | None = None
+    ) -> int:
+        """Parse every indexed note into chunks and embed them into *vectors*.
+
+        Args:
+            vectors: The index the chunks are added to (not saved here).
+            stop: When set between batches, the build ends with
+                :class:`_BuildCancelled` (the startup build at ``close``).
+
+        Returns:
+            Number of chunks parsed for embedding.
+        """
         rows = self._fts.list_notes()
         num_notes = len(rows)
         logger.info("build_embeddings: parsing %d notes into chunks", num_notes)
@@ -545,9 +617,6 @@ class IndexManager:
                     len(texts),
                 )
 
-        vectors = self._get_vectors()
-        if vectors is None:
-            raise ValueError("Vector index unexpectedly None after initialisation")
         # Use provider-recommended batch size: defaults to 4 (FastEmbed/ONNX
         # memory safe) but OpenAI/Ollama can override to amortize HTTP
         # round-trip overhead. Falls back to the legacy constant when the
@@ -558,6 +627,8 @@ class IndexManager:
         total = len(texts)
         skipped_paths: list[str] = []
         for start in range(0, total, batch_size):
+            if stop is not None and stop.is_set():
+                raise _BuildCancelled
             end = min(start + batch_size, total)
             batch_texts = texts[start:end]
             batch_meta = meta[start:end]
@@ -585,20 +656,192 @@ class IndexManager:
                 len(skipped_paths),
                 sorted(set(skipped_paths)),
             )
-
-        if total > 0:
-            vectors.save(self._embeddings_path)
-            logger.info("build_embeddings: embedded and saved %d chunks", total)
-        else:
-            logger.info("build_embeddings: nothing to embed")
         return total
+
+    # ------------------------------------------------------------------
+    # Startup build in the background (AGO-932)
+    # ------------------------------------------------------------------
+
+    def semantic_unavailable_reason(self) -> str | None:
+        """Say why semantic search cannot run now, or ``None`` when it can.
+
+        Only the background startup build gates it: while that build runs,
+        or after it failed and waits to retry, the live index is not set,
+        and semantic search, ``get_similar`` and a manual
+        ``build_embeddings`` refuse with this sentence.  Without a startup
+        build (library and CLI use), nothing is gated.
+        """
+        state = self._embeddings_state
+        if state == _STATE_BUILDING:
+            return (
+                "semantic search unavailable: the embedding index is still "
+                "being built after a restart; keyword search works "
+                '(mode="keyword").'
+            )
+        if state == _STATE_RETRYING:
+            return (
+                "semantic search unavailable: the embedding index could not "
+                f"be built at startup ({self._last_build_error}); the server "
+                "retries in the background; keyword search works "
+                '(mode="keyword").'
+            )
+        return None
+
+    @property
+    def embeddings_state(self) -> str:
+        """``idle`` (no startup build), ``building``, ``retrying`` or ``ready``."""
+        return self._embeddings_state
+
+    def start_background_build(self) -> None:
+        """Build the vector index on a background thread (the server's startup).
+
+        The server answers keyword search at once; semantic search answers
+        with :meth:`semantic_unavailable_reason` until the build swaps its
+        index in.  A failed build is logged with one loud line and retried
+        on a bounded backoff (hourly after a quota refusal), never ending
+        the process (AGO-932).  A no-op when embeddings are not configured.
+        """
+        if self._embedding_provider is None or self._embeddings_path is None:
+            return
+        with self._write_lock:
+            self._embeddings_state = _STATE_BUILDING
+        self._startup_thread = threading.Thread(
+            target=self._startup_build_loop,
+            name="embeddings-startup-build",
+            daemon=True,
+        )
+        self._startup_thread.start()
+
+    def stop_background_build(self, timeout: float = 5.0) -> None:
+        """Signal the startup build to stop and wait briefly for it.
+
+        Called from ``close``.  The build stops between batches; a provider
+        call in flight finishes first (bounded by its own timeout).
+        """
+        self._startup_stop.set()
+        thread = self._startup_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=timeout)
+
+    def _startup_build_loop(self) -> None:
+        """Run the startup build until it succeeds or the server stops."""
+        attempt = 0
+        quota_seen = False
+        while not self._startup_stop.is_set():
+            attempt += 1
+            try:
+                count = self._startup_build_once()
+            except _BuildCancelled:
+                logger.info("Startup embedding build stopped at shutdown")
+                return
+            except Exception as exc:
+                quota_seen = quota_seen or isinstance(exc, EmbeddingQuotaError)
+                delay = _startup_retry_delay(attempt, quota_seen=quota_seen)
+                self._last_build_error = type(exc).__name__
+                self._embeddings_state = _STATE_RETRYING
+                logger.error(
+                    "EMBEDDINGS UNAVAILABLE at startup (attempt %d): %s: %s — "
+                    "serving keyword search only; next attempt in %d s",
+                    attempt,
+                    type(exc).__name__,
+                    exc,
+                    delay,
+                )
+                if self._startup_stop.wait(delay):
+                    return
+                continue
+            if attempt == 1:
+                logger.info("Embeddings ready: %d chunks", count)
+            else:
+                logger.warning(
+                    "EMBEDDINGS READY after retry (attempt %d): %d chunks",
+                    attempt,
+                    count,
+                )
+            # Fold in the writes and pulls made while the build ran: their
+            # paths waited in the dirty set.  A failure here is the flush's
+            # own (logged); the swapped-in index stays live.
+            try:
+                self.flush_dirty_embeddings()
+            except Exception:
+                logger.exception("startup build: the flush after the swap failed")
+            return
+
+    def _startup_build_once(self) -> int:
+        """Load or build an index of its own, then swap it in.
+
+        The live index stays unset meanwhile, so no reindex, flush or
+        search touches (or saves) a partial index.  An index already on
+        disk with rows is used as it is, as ``build_embeddings`` does.
+
+        Returns:
+            The swapped-in index's chunk count.
+        """
+        from markdown_vault_mcp.vector_index import (
+            VectorIndex,
+            VectorIndexCompatibilityError,
+        )
+
+        if self._embeddings_path is None or self._embedding_provider is None:
+            raise RuntimeError("the startup build needs embeddings configured")
+
+        loaded: VectorIndex | None = None
+        if Path(str(self._embeddings_path) + ".npy").exists():
+            try:
+                loaded = VectorIndex.load(
+                    self._embeddings_path, self._embedding_provider
+                )
+            except VectorIndexCompatibilityError as exc:
+                logger.warning("%s Rebuilding embeddings.", exc)
+            except Exception as exc:
+                # An unreadable file would fail every retry the same way.
+                logger.warning(
+                    "startup build: could not read the vector index at %s "
+                    "(%s: %s); rebuilding",
+                    self._embeddings_path,
+                    type(exc).__name__,
+                    exc,
+                )
+        if loaded is not None and loaded.count > 0:
+            logger.info(
+                "build_embeddings: index already exists (%d chunks), skipping",
+                loaded.count,
+            )
+            self._swap_in(loaded, save=False)
+            return loaded.count
+
+        built = VectorIndex(self._embedding_provider)
+        total = self._embed_all_into(built, stop=self._startup_stop)
+        self._swap_in(built, save=total > 0)
+        return built.count
+
+    def _swap_in(self, vectors: VectorIndex, *, save: bool) -> None:
+        """Make *vectors* the live index and end the gate.
+
+        Writes and pulls during the build left their paths in the dirty
+        set (the flush and reindex do not touch vectors while the build
+        runs); the caller's flush after the swap re-embeds or drops each.
+        """
+        with self._write_lock:
+            if save and self._embeddings_path is not None:
+                try:
+                    vectors.save(self._embeddings_path)
+                except Exception:
+                    logger.exception(
+                        "startup build: could not save the vector index to %s",
+                        self._embeddings_path,
+                    )
+            self._set_vectors(vectors)
+            self._embeddings_state = _STATE_READY
 
     def embeddings_status(self) -> dict[str, Any]:
         """Return status information about the vector index.
 
         Returns:
             Dict with keys ``provider``, ``chunk_count``, ``path``,
-            ``available``.
+            ``available``, ``state``.  ``available`` is false while the
+            startup build runs or waits to retry; ``state`` is ``idle``,
+            ``building``, ``retrying`` or ``ready`` (AGO-932).
         """
         if self._embedding_provider is None or self._embeddings_path is None:
             return {
@@ -606,6 +849,7 @@ class IndexManager:
                 "provider": None,
                 "chunk_count": 0,
                 "path": None,
+                "state": self._embeddings_state,
             }
 
         vectors = self._get_vectors()
@@ -632,10 +876,11 @@ class IndexManager:
                         )
 
         return {
-            "available": True,
+            "available": self.semantic_unavailable_reason() is None,
             "provider": type(self._embedding_provider).__name__,
             "chunk_count": count,
             "path": str(self._embeddings_path),
+            "state": self._embeddings_state,
         }
 
     # ------------------------------------------------------------------
@@ -718,6 +963,11 @@ class IndexManager:
             if self._embedding_flush_timer is not None:
                 self._embedding_flush_timer.cancel()
                 self._embedding_flush_timer = None
+
+            # While the startup build runs there is no live index: keep the
+            # dirty paths for the flush after its swap (AGO-932).
+            if self.semantic_unavailable_reason() is not None:
+                return
 
             if not self._dirty_embeddings:
                 return

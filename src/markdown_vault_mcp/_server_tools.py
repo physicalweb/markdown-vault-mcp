@@ -675,10 +675,15 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
             Dict with the following fields:
 
             - available (bool): True if semantic search can be used in 'search'.
+              False while the startup build runs or waits to retry.
             - provider (str | None): Provider class name when configured
               (e.g. "OllamaProvider"), or null if not configured.
             - chunk_count (int): Number of chunks currently in the vector index.
             - path (str | None): Vector index file path when persisted, or null.
+            - state (str): "building" while the index is built in the
+              background after a restart, "retrying" after that build
+              failed (it retries on its own), "ready" once built, "idle"
+              when no startup build ran.
         """
         return await asyncio.to_thread(collection.embeddings_status)
 
