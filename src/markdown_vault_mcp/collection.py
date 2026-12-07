@@ -48,7 +48,7 @@ from markdown_vault_mcp.types import (
     WriteResult,
 )
 from markdown_vault_mcp.utils import effective_attachment_extensions, is_path_excluded
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -551,7 +551,7 @@ class Collection:
                 return []
         out = []
         for p in base.glob(pattern, **GLOB_SYMLINK_KWARGS):
-            if not p.is_file():
+            if not p.is_file() or not is_inside_vault(p, root):
                 continue
             rel = p.relative_to(root).as_posix()
             if not is_path_excluded(rel, self._exclude_patterns):

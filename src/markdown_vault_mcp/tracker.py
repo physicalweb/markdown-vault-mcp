@@ -10,7 +10,7 @@ from pathlib import Path
 
 from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.types import ChangeSet, ParsedNote
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ class ChangeTracker:
         # Build a mapping of relative path → sha256 for current disk contents.
         disk_state: dict[str, str] = {}
         for abs_path in sorted(source_dir.glob(glob_pattern, **GLOB_SYMLINK_KWARGS)):
-            if not abs_path.is_file():
+            if not abs_path.is_file() or not is_inside_vault(abs_path, source_dir):
                 continue
             try:
                 rel_str = abs_path.relative_to(source_dir).as_posix()

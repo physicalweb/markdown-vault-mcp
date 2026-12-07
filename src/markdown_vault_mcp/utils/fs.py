@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # pathlib's Path.glob / Path.rglob do not recurse into symlinked
 # subdirectories by default — the behavior was unspecified pre-3.13 and an
@@ -12,8 +15,22 @@ from typing import Any
 # not exist on 3.11/3.12 where pathlib's symlink behavior is buggy and
 # inconsistent; users with symlink farms on those versions need to upgrade.
 #
+# A link is followed only to a target inside the vault: every walk drops what
+# is_inside_vault() refuses (AGO-1098).
+#
 # Warning: vault symlinks must not form cycles. A self-referential link
 # (e.g. ``vault/loop -> vault/``) hangs the scan with no cycle detection.
 GLOB_SYMLINK_KWARGS: dict[str, Any] = (
     {"recurse_symlinks": True} if sys.version_info >= (3, 13) else {}
 )
+
+
+def is_inside_vault(path: Path, source_dir: Path) -> bool:
+    """Return ``True`` if the real path of *path*, links resolved, is under *source_dir*'s (AGO-1098).
+
+    Fails closed: a path that cannot be resolved (a link cycle) is not inside.
+    """
+    try:
+        return path.resolve().is_relative_to(source_dir.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False

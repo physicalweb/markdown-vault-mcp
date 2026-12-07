@@ -38,7 +38,7 @@ from markdown_vault_mcp.utils import (
     missing_path_hint,
     validate_path,
 )
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
 
 if TYPE_CHECKING:
     import builtins
@@ -438,6 +438,19 @@ class SearchManager:
 
         return self._vectors
 
+    def _inside_hits(
+        self, hits: builtins.list[dict[str, Any]]
+    ) -> builtins.list[dict[str, Any]]:
+        """Drop vector hits whose file is outside the vault (AGO-1098).
+
+        A vector index saved before links were confined can still hold them.
+        """
+        inside = {
+            path: is_inside_vault(self._source_dir / path, self._source_dir)
+            for path in {hit["path"] for hit in hits}
+        }
+        return [hit for hit in hits if inside[hit["path"]]]
+
     def _get_frontmatter(self, path: str) -> dict[str, Any]:
         """Return the frontmatter dict for a document from the FTS index.
 
@@ -747,7 +760,7 @@ class SearchManager:
         self._flush_embeddings()
         vectors = self._load_vectors()
         candidate_limit = max(limit * (chunks_per_file + 4), 50)
-        raw = vectors.search(query, limit=candidate_limit)
+        raw = self._inside_hits(vectors.search(query, limit=candidate_limit))
 
         filtered: list[dict[str, Any]] = []
         for r in raw:
@@ -834,7 +847,7 @@ class SearchManager:
         )
 
         vectors = self._load_vectors()
-        vec_raw = vectors.search(query, limit=candidate_limit)
+        vec_raw = self._inside_hits(vectors.search(query, limit=candidate_limit))
         vec_filtered: list[dict[str, Any]] = []
         for r in vec_raw:
             if folder is not None:
@@ -1046,6 +1059,8 @@ class SearchManager:
         for abs_path in self._source_dir.rglob("*", **GLOB_SYMLINK_KWARGS):
             if not abs_path.is_file():
                 continue
+            if not is_inside_vault(abs_path, self._source_dir):
+                continue
             if abs_path.suffix.lower() == ".md":
                 continue
             suffix = abs_path.suffix.lstrip(".").lower()
@@ -1194,7 +1209,9 @@ class SearchManager:
             chunks_per_file if chunks_per_file is not None else self._chunks_per_file
         )
         candidate_limit = max(limit * (eff_cpf + 4), 50)
-        raw_results = self._vectors.search_by_path(path, limit=candidate_limit)
+        raw_results = self._inside_hits(
+            self._vectors.search_by_path(path, limit=candidate_limit)
+        )
 
         chunk_counts = self._fts.get_chunk_counts({r["path"] for r in raw_results})
         rows: list[_SemanticRow] = [

@@ -26,7 +26,7 @@ from markdown_vault_mcp.providers import (
 from markdown_vault_mcp.scanner import parse_note, scan_directory
 from markdown_vault_mcp.types import IndexStats, ParsedNote, ReindexResult
 from markdown_vault_mcp.utils import is_path_excluded
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -263,8 +263,15 @@ class IndexManager:
 
         # Purge stale excluded docs from a persistent index that was built
         # before exclude_patterns were configured (upgrade scenario, #255).
+        # Likewise rows reached through a link that leaves the vault (AGO-1098).
         indexed_paths = {note.path for note in notes}
-        if self._exclude_patterns:
+        outside = {
+            row["path"]
+            for row in self._fts.list_notes()
+            if row["path"] not in indexed_paths
+            and not is_inside_vault(self._source_dir / row["path"], self._source_dir)
+        }
+        if self._exclude_patterns or outside:
             # While the startup build runs, no live index is touched, made
             # or saved; purged paths wait in the dirty set (AGO-932).
             gated = self.semantic_unavailable_reason() is not None
@@ -280,8 +287,9 @@ class IndexManager:
 
             purged_paths: list[str] = []
             for row in self._fts.list_notes():
-                if row["path"] not in indexed_paths and self._is_path_excluded(
-                    row["path"]
+                if row["path"] in outside or (
+                    row["path"] not in indexed_paths
+                    and self._is_path_excluded(row["path"])
                 ):
                     self._fts.delete_by_path(row["path"])
                     if vectors is not None:
