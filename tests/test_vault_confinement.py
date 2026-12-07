@@ -206,3 +206,102 @@ def test_a_path_that_cannot_be_resolved_is_not_inside(vault) -> None:
     assert not is_inside_vault(Path("/elsewhere/x.md"), vault)
     assert not is_inside_vault(vault / "nul\0.md", vault)
     assert is_inside_vault(vault / "not_there_yet.md", vault)
+
+
+def test_rows_whose_outside_link_was_removed_are_purged(vault, tmp_path) -> None:
+    """A removed link's path resolves inside the vault, so "outside" alone misses it."""
+    db = tmp_path / "index.db"
+    old = _collection(vault, tmp_path, index_path=db)
+    old.build_index()
+    _hold_secret(old, vault)
+    old.close()
+    (vault / "out_dir").unlink()
+    col = _collection(vault, tmp_path, index_path=db)
+    col.build_index()
+    assert col.search("xylophone") == []
+    assert _paths(col.list()) == INSIDE
+
+
+def test_vectors_whose_outside_link_was_removed_are_not_served(
+    vault, tmp_path, mock_provider
+) -> None:
+    col = _collection(vault, tmp_path, mock_provider)
+    col.build_index()
+    col.build_embeddings()
+    _hold_secret(col, vault)
+    (vault / "out_dir").unlink()
+    for mode in ("semantic", "hybrid"):
+        hits = _paths(col.search("marimba", mode=mode, limit=50))
+        assert hits
+        assert hits <= INSIDE
+    assert _paths(col.get_similar("home.md", limit=50)) <= INSIDE
+
+
+def test_a_note_recreated_during_the_scan_keeps_its_row(
+    vault, tmp_path, monkeypatch
+) -> None:
+    """The scan missed it, but its file is there when the purge looks."""
+    from markdown_vault_mcp.managers import index
+
+    db = tmp_path / "index.db"
+    old = _collection(vault, tmp_path, index_path=db)
+    old.build_index()
+    old.close()
+    real_scan = index.scan_directory
+
+    def scan_without_home(*a, **kw):
+        return (n for n in real_scan(*a, **kw) if n.path != "home.md")
+
+    monkeypatch.setattr(index, "scan_directory", scan_without_home)
+    col = _collection(vault, tmp_path, index_path=db)
+    col.build_index()
+    assert "home.md" in _paths(col.list())
+
+
+@pytest.mark.parametrize("patterns", [None, ["drafts/**"]])
+def test_a_purge_does_not_read_the_vector_index_at_startup(
+    vault, tmp_path, mock_provider, patterns
+) -> None:
+    """An unreadable vector file does not end the start (AGO-932); the vectors go at the flush."""
+    db = tmp_path / "index.db"
+    old = _collection(vault, tmp_path, mock_provider, index_path=db)
+    old.build_index()
+    old.build_embeddings()
+    _hold_secret(old, vault)
+    old._vectors.save(tmp_path / "emb")
+    old.close()
+    saved = (tmp_path / "emb.npy").read_bytes()
+
+    (tmp_path / "emb.npy").write_bytes(b"not an array")
+    col = _collection(
+        vault, tmp_path, mock_provider, index_path=db, exclude_patterns=patterns
+    )
+    col.build_index()
+    assert col.search("xylophone") == []
+
+    (tmp_path / "emb.npy").write_bytes(saved)
+    col._index_mgr.flush_dirty_embeddings()
+    held = {m["path"] for m in col._vectors._metadata}
+    assert "home.md" in held
+    assert held <= INSIDE
+    assert "xylophone" not in (tmp_path / "emb.json").read_text()
+
+
+def test_prompts_are_confined_however_the_root_is_spelled(vault, tmp_path) -> None:
+    """SOURCE_DIR is a link and PROMPTS_FOLDER its real path, and the reverse."""
+    prompts = vault / "prompts"
+    prompts.mkdir()
+    (prompts / "leak.md").symlink_to((vault / "out_file.md").resolve())
+    link = tmp_path / "link"
+    link.symlink_to(vault, target_is_directory=True)
+    for root, seen in ((link, vault), (vault, link)):
+        assert _load_user_prompt_defs(str(seen / "prompts"), root) == {}
+        assert _load_user_prompt_defs(str(seen / "out_dir"), root) == {}
+
+
+def test_a_note_reads_under_a_vault_root_that_is_a_link(vault, tmp_path) -> None:
+    link = tmp_path / "link"
+    link.symlink_to(vault, target_is_directory=True)
+    col = _collection(link, tmp_path)
+    col.build_index()
+    assert "hello" in col.read("home.md").content

@@ -26,7 +26,7 @@ from markdown_vault_mcp.providers import (
 from markdown_vault_mcp.scanner import parse_note, scan_directory
 from markdown_vault_mcp.types import IndexStats, ParsedNote, ReindexResult
 from markdown_vault_mcp.utils import is_path_excluded
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_vault_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -263,48 +263,39 @@ class IndexManager:
 
         # Purge stale excluded docs from a persistent index that was built
         # before exclude_patterns were configured (upgrade scenario, #255).
-        # Likewise rows reached through a link that leaves the vault (AGO-1098).
+        # Likewise rows whose file is outside the vault or gone: a link that left
+        # the vault may since have been removed (AGO-1098).  Under the lock,
+        # so a note being written is seen with its file.
         indexed_paths = {note.path for note in notes}
-        outside = {
-            row["path"]
-            for row in self._fts.list_notes()
-            if row["path"] not in indexed_paths
-            and not is_inside_vault(self._source_dir / row["path"], self._source_dir)
-        }
-        if self._exclude_patterns or outside:
-            # While the startup build runs, no live index is touched, made
-            # or saved; purged paths wait in the dirty set (AGO-932).
+        with self._write_lock:
+            purged_paths = [
+                row["path"]
+                for row in self._fts.list_notes()
+                if row["path"] not in indexed_paths
+                and (
+                    self._is_path_excluded(row["path"])
+                    or not is_vault_file(
+                        self._source_dir / row["path"], self._source_dir
+                    )
+                )
+            ]
+            for path in purged_paths:
+                self._fts.delete_by_path(path)
+
+            # No vector index is read from disk here: an unreadable one, or a
+            # provider that refuses a rebuild, must not end the start (AGO-932).
+            # A live one is purged now; else the paths wait in the dirty set
+            # for the first flush, and search drops their hits until then.
             gated = self.semantic_unavailable_reason() is not None
             vectors = None if gated else self._get_vectors()
-            if (
-                vectors is None
-                and not gated
-                and self._embedding_provider is not None
-                and self._embeddings_path is not None
-            ):
-                self._load_vectors()
-                vectors = self._get_vectors()
-
-            purged_paths: list[str] = []
-            for row in self._fts.list_notes():
-                if row["path"] in outside or (
-                    row["path"] not in indexed_paths
-                    and self._is_path_excluded(row["path"])
-                ):
-                    self._fts.delete_by_path(row["path"])
-                    if vectors is not None:
-                        vectors.delete_by_path(row["path"])
-                    purged_paths.append(row["path"])
-
-            if gated and purged_paths:
-                with self._embedding_flush_lock:
-                    self._dirty_embeddings.update(purged_paths)
-            if (
-                purged_paths
-                and vectors is not None
-                and self._embeddings_path is not None
-            ):
-                vectors.save(self._embeddings_path)
+            if purged_paths and self._embeddings_path is not None:
+                if vectors is not None:
+                    for path in purged_paths:
+                        vectors.delete_by_path(path)
+                    vectors.save(self._embeddings_path)
+                elif self._embedding_provider is not None:
+                    with self._embedding_flush_lock:
+                        self._dirty_embeddings.update(purged_paths)
 
         # Count how many files were skipped due to required_frontmatter.
         all_files = list(self._source_dir.glob("**/*.md", **GLOB_SYMLINK_KWARGS))

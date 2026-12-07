@@ -181,7 +181,7 @@ class Collection:
         length_downweight_alpha: float = 0.25,
         max_chunk_words: int = 400,
     ) -> None:
-        self._source_dir = source_dir
+        self._source_dir = source_dir.resolve()
         self._index_path = index_path
         self._embeddings_path = embeddings_path
         self._embedding_provider = embedding_provider

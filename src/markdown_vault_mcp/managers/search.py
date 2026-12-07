@@ -38,7 +38,11 @@ from markdown_vault_mcp.utils import (
     missing_path_hint,
     validate_path,
 )
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
+from markdown_vault_mcp.utils.fs import (
+    GLOB_SYMLINK_KWARGS,
+    is_inside_vault,
+    is_vault_file,
+)
 
 if TYPE_CHECKING:
     import builtins
@@ -441,12 +445,13 @@ class SearchManager:
     def _inside_hits(
         self, hits: builtins.list[dict[str, Any]]
     ) -> builtins.list[dict[str, Any]]:
-        """Drop vector hits whose file is outside the vault (AGO-1098).
+        """Drop vector hits whose file is outside the vault, gone or excluded (AGO-1098).
 
         A vector index saved before links were confined can still hold them.
         """
         inside = {
-            path: is_inside_vault(self._source_dir / path, self._source_dir)
+            path: is_vault_file(self._source_dir / path, self._source_dir)
+            and not self._is_path_excluded(path)
             for path in {hit["path"] for hit in hits}
         }
         return [hit for hit in hits if inside[hit["path"]]]

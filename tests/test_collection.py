@@ -388,7 +388,12 @@ class TestBuildIndex:
 
         paths2 = [row["path"] for row in col2._fts.list_notes()]
         assert ".claude/test.md" not in paths2
-        # Vectors loaded and purged, then saved back to disk.
+        # The vectors are not read at the build (AGO-932): their hits are dropped
+        # until the first flush purges them and saves.
+        similar = col2.get_similar("simple.md", limit=100)
+        assert similar
+        assert ".claude/test.md" not in {r.path for r in similar}
+        col2._index_mgr.flush_dirty_embeddings()
         assert col2._vectors is not None
         vec_paths2 = [m["path"] for m in col2._vectors._metadata]
         assert ".claude/test.md" not in vec_paths2

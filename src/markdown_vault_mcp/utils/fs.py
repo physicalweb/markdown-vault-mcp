@@ -34,3 +34,12 @@ def is_inside_vault(path: Path, source_dir: Path) -> bool:
         return path.resolve().is_relative_to(source_dir.resolve())
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def is_vault_file(path: Path, source_dir: Path) -> bool:
+    """Return ``True`` if *path* is a file that exists inside the vault (AGO-1098).
+
+    For what an index holds: the link a row was read through may be gone, and
+    a missing path resolves inside.
+    """
+    return is_inside_vault(path, source_dir) and path.is_file()

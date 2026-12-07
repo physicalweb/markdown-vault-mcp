@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.resources
 import keyword
 import logging
+import os
 import re
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -67,7 +68,12 @@ def _load_user_prompt_defs(
     # A prompts folder in the vault is vault content: a file or folder there
     # that links outside the vault is not served (AGO-1098).  A folder the
     # operator placed elsewhere is theirs to choose.
-    in_vault = source_dir is not None and folder.is_relative_to(source_dir)
+    # The folder or any parent resolving inside the vault puts it there, however
+    # the vault root is spelled (a symlinked SOURCE_DIR and its real path).
+    lexical = Path(os.path.abspath(folder))  # noqa: PTH100 - drops '..', keeps links
+    in_vault = source_dir is not None and any(
+        is_inside_vault(p, source_dir) for p in (lexical, *lexical.parents)
+    )
     for md_file in sorted(folder.glob("*.md")):
         if in_vault and source_dir and not is_inside_vault(md_file, source_dir):
             logger.warning("Skipping prompt %s: it links outside the vault", md_file)
