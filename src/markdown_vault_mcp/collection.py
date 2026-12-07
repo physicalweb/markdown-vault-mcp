@@ -394,8 +394,15 @@ class Collection:
         # deferred embedding updates (a no-op while the build never swapped in),
         # then write the snapshot the save interval held back (AGO-1046).
         self._index_mgr.stop_background_build()
-        self._index_mgr.flush_dirty_embeddings()
-        self._index_mgr.persist_pending()
+        # Neither may keep the git strategy and SQLite below from closing.
+        for step in (
+            self._index_mgr.flush_dirty_embeddings,
+            self._index_mgr.persist_pending,
+        ):
+            try:
+                step()
+            except Exception:
+                logger.exception("VECTOR SNAPSHOT NOT SAVED at close")
 
         # 4. Close git strategy (flush push, etc.).
         if self._git_strategy is not None:

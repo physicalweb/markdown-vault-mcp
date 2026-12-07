@@ -326,6 +326,197 @@ class TestSaveGuard:
         assert paths == {f"n{i}.md" for i in range(1, 6)}
 
 
+class TestGuardDuringABuild:
+    """The review of 908ea2a: what the guard must and must not hold."""
+
+    @staticmethod
+    def _rechunk(vault: Path) -> None:
+        """Every chunk's hash misses, as after a chunker change."""
+        for p in vault.glob("*.md"):
+            p.write_text(p.read_text().replace("Body", "Rechunked"))
+
+    def test_a_rechunked_build_that_fails_early_keeps_its_checkpoints(
+        self,
+        vault: Path,
+        snapshot: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(index_module, "_SAVE_GUARD_MIN_ROWS", 4)
+        monkeypatch.setattr(index_module, "_STARTUP_RETRY_DELAYS_S", (60,))
+        _fill(vault, snapshot)
+        self._rechunk(vault)
+        provider = _Provider()
+        provider.recommended_batch_size = 1
+        provider.fail_after = 2  # under half of the saved 6
+        col = _collection(vault, snapshot, provider)
+        col._index_mgr._checkpoint_every_chunks = 1
+        with caplog.at_level(logging.INFO):
+            col.start_background_embeddings()
+            _wait_for(lambda: col.embeddings_status()["state"] == "retrying")
+        col.close()
+        assert "VECTOR SNAPSHOT KEPT" not in caplog.text
+        assert caplog.text.count("checkpoint at") == 2
+        assert len(_saved(snapshot)) == 2
+
+        # The next start pays only for the rest.
+        col, second = _start(vault, snapshot)
+        assert len(second.embedded) == 4
+        col.close()
+
+    def test_a_held_checkpoint_is_not_logged_as_written(
+        self,
+        vault: Path,
+        snapshot: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A half-cloned vault: the whole build would end under half."""
+        monkeypatch.setattr(index_module, "_SAVE_GUARD_MIN_ROWS", 4)
+        _fill(vault, snapshot)
+        before = snapshot.read_bytes()
+        for i in range(2, 6):
+            (vault / f"n{i}.md").unlink()
+        self._rechunk(vault)
+        provider = _Provider()
+        provider.recommended_batch_size = 1
+        col = _collection(vault, snapshot, provider)
+        col._index_mgr._checkpoint_every_chunks = 1
+        with caplog.at_level(logging.INFO):
+            col.start_background_embeddings()
+            _wait_for(lambda: col.embeddings_status()["state"] == "ready")
+        col.close()
+        assert len(provider.embedded) == 2
+        assert "VECTOR SNAPSHOT KEPT" in caplog.text
+        assert "checkpoint at" not in caplog.text
+        assert snapshot.read_bytes() == before
+
+    def test_a_file_that_could_not_be_read_is_not_replaced_by_a_checkpoint(
+        self, vault: Path, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(index_module, "_SAVE_GUARD_MIN_ROWS", 4)
+        monkeypatch.setattr(index_module, "_STARTUP_RETRY_DELAYS_S", (60,))
+        _fill(vault, snapshot)
+        before = snapshot.read_bytes()
+
+        def stale_handle(*_args):
+            raise OSError(116, "Stale file handle")
+
+        monkeypatch.setattr(VectorIndex, "load", stale_handle)
+        provider = _Provider()
+        provider.recommended_batch_size = 1
+        provider.fail_after = 2
+        col = _collection(vault, snapshot, provider)
+        col._index_mgr._checkpoint_every_chunks = 1
+        col.start_background_embeddings()
+        _wait_for(lambda: col.embeddings_status()["state"] == "retrying")
+        col.close()
+        assert snapshot.read_bytes() == before
+
+    def test_a_refused_forced_rebuild_then_a_flush_keeps_the_good_file(
+        self, vault: Path, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(index_module, "_SAVE_GUARD_MIN_ROWS", 4)
+        _fill(vault, snapshot)
+        before = snapshot.read_bytes()
+        col, provider = _start(vault, snapshot)
+        provider.fail_after = 0
+        with pytest.raises(RuntimeError, match="provider down"):
+            col.build_embeddings(force=True)
+        provider.fail_after = None
+        col.write("n0.md", "# Note 0\n\nOne edit after the refusal.\n")
+        col._index_mgr.flush_dirty_embeddings()
+        assert col._vectors.count == 1
+        col.close()
+        assert snapshot.read_bytes() == before
+
+        col, provider = _start(vault, snapshot)
+        assert len(provider.embedded) == 1
+        assert col._vectors.count == 6
+        col.close()
+
+
+    def test_a_plain_build_after_a_refused_forced_one_keeps_the_good_file(
+        self, vault: Path, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The live index is empty now; its checkpoints must not replace the file."""
+        monkeypatch.setattr(index_module, "_SAVE_GUARD_MIN_ROWS", 4)
+        _fill(vault, snapshot)
+        before = snapshot.read_bytes()
+        col, provider = _start(vault, snapshot)
+        provider.recommended_batch_size = 1
+        col._index_mgr._checkpoint_every_chunks = 1
+        for force, calls in ((True, 0), (False, 2)):
+            provider.fail_after = calls
+            with pytest.raises(RuntimeError, match="provider down"):
+                col.build_embeddings(force=force)
+        assert snapshot.read_bytes() == before
+        col.close()
+
+
+class TestUnwritableVolume:
+    @pytest.fixture()
+    def broken(self, vault: Path, snapshot: Path, monkeypatch: pytest.MonkeyPatch):
+        """A running server with an unsaved edit, whose volume then fails."""
+        _fill(vault, snapshot)
+        col, _ = _start(vault, snapshot)
+        col.write("n0.md", "# Note 0\n\nAn edited marimba.\n")
+
+        def io_error(*_args):
+            raise OSError(5, "Input/output error")
+
+        monkeypatch.setattr(VectorIndex, "save", io_error)
+        return col
+
+    def test_a_search_still_answers_and_the_save_is_retried(
+        self,
+        broken: Collection,
+        snapshot: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        hits = broken.search("marimba", mode="semantic", limit=50)
+        assert "n0.md" in {h.path for h in hits}
+        assert "VECTOR SNAPSHOT NOT SAVED" in caplog.text
+        monkeypatch.undo()  # the volume is back
+        broken.close()
+        assert any("marimba" in r["content"] for r in _saved(snapshot))
+
+    @pytest.mark.parametrize("failing", ["save", "flush"])
+    def test_close_still_closes_git_and_sqlite(
+        self,
+        broken: Collection,
+        failing: str,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        closed: list[str] = []
+
+        class _Git:
+            def flush(self) -> None: ...
+
+            def close(self) -> None:
+                closed.append("git")
+
+        real_close = broken._fts.close
+
+        def close_sqlite() -> None:
+            closed.append("sqlite")
+            real_close()
+
+        def boom() -> None:
+            raise RuntimeError("flush failed")
+
+        monkeypatch.setattr(broken, "_git_strategy", _Git())
+        monkeypatch.setattr(broken, "_on_write", None)
+        monkeypatch.setattr(broken._fts, "close", close_sqlite)
+        if failing == "flush":
+            monkeypatch.setattr(broken._index_mgr, "flush_dirty_embeddings", boom)
+        broken.close()
+        assert closed == ["git", "sqlite"]
+        assert "VECTOR SNAPSHOT NOT SAVED" in caplog.text
+
+
 def _truncate(good: bytes) -> bytes:
     return good[: len(good) // 2]
 

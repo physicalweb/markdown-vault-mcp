@@ -214,7 +214,9 @@ class IndexManager:
         *,
         force: bool = False,
         from_startup: bool = False,
-    ) -> None:
+        planned: int | None = None,
+        replace: bool = False,
+    ) -> bool:
         """Write the snapshot now, or mark it pending (AGO-1046).
 
         Every in-task save goes through here.  It writes when *force*, when
@@ -231,16 +233,22 @@ class IndexManager:
             vectors: The index to write.
             force: Write regardless of the interval.
             from_startup: The caller is the startup build.
+            planned: At a build's checkpoint, the rows the build will end
+                with; the guard compares these, not the rows so far.
+            replace: The save of an asked-for rebuild: no guard.
+
+        Returns:
+            Whether the file was written.
 
         Raises:
             Exception: Propagated from :meth:`VectorIndex.save`; the
                 snapshot then stays pending.
         """
         if self._embeddings_path is None:
-            return
+            return False
         with self._write_lock:
             if not from_startup and self.semantic_unavailable_reason() is not None:
-                return
+                return False
             now = self._clock()
             due = (
                 force
@@ -249,13 +257,30 @@ class IndexManager:
                 or now - self._last_save_at >= self._save_interval_s
             )
             self._snapshot_pending = True
-            if not due or self._would_lose_the_snapshot(vectors.count):
-                return
+            if not due:
+                return False
+            count = vectors.count if planned is None else planned
+            if not replace and self._would_lose_the_snapshot(count):
+                return False
             vectors.save(self._embeddings_path)
             self._saved_rows = vectors.count
             self._save_held = False
             self._last_save_at = now
             self._snapshot_pending = False
+            return True
+
+    def _persist_or_log(self, vectors: VectorIndex) -> None:
+        """:meth:`_persist`, where a failed write must not fail the caller.
+
+        The live index is right and the snapshot stays pending: a volume that
+        cannot be written costs a re-embed at the next start, not a search.
+        """
+        try:
+            self._persist(vectors)
+        except Exception:
+            logger.exception(
+                "VECTOR SNAPSHOT NOT SAVED: could not write %s", self._embeddings_path
+            )
 
     def _would_lose_the_snapshot(self, count: int) -> bool:
         """Say whether saving *count* rows would throw away a good snapshot.
@@ -267,10 +292,11 @@ class IndexManager:
         ``_SAVE_GUARD_MIN_ROWS`` rows.  The kept file is only a cache: the
         next start's reconcile serves nothing from it that the tree does not
         hold.  ``build_embeddings(force=True)`` on a vault with notes saves
-        whatever the size.
+        whatever the size, in its own saves only.
 
         Args:
-            count: Rows in the index about to be saved.
+            count: Rows in the index about to be saved, or that the build
+                saving a checkpoint will end with.
         """
         from markdown_vault_mcp.vector_index import snapshot_row_count
 
@@ -453,7 +479,7 @@ class IndexManager:
                 if vectors is not None:
                     for path in purged_paths:
                         vectors.delete_by_path(path)
-                    self._persist(vectors)
+                    self._persist_or_log(vectors)
                 elif self._embedding_provider is not None:
                     with self._embedding_flush_lock:
                         self._dirty_embeddings.update(purged_paths)
@@ -759,14 +785,22 @@ class IndexManager:
 
             vectors = VectorIndex(self._embedding_provider)
             with self._write_lock:
-                if force and texts:
-                    # An asked-for rebuild replaces the saved file.
-                    self._saved_rows = 0
+                # An asked-for rebuild replaces the saved file with its own
+                # saves.  Only those: if the provider refuses it, a later
+                # flush must not overwrite the file with the little it holds.
+                replace = force and bool(texts)
                 current = [i for i, m in enumerate(meta) if m["path"] not in touched]
                 texts = [texts[i] for i in current]
                 meta = [meta[i] for i in current]
                 loaded = None if force else self._get_vectors()
                 reconciled = loaded is not None and loaded.count > 0
+                # Only an index with all the saved rows has taken from the
+                # file what it can (a refused rebuild leaves one without).
+                has_saved_rows = (
+                    loaded is not None
+                    and self._saved_rows is not None
+                    and loaded.count >= self._saved_rows
+                )
                 if loaded is not None and reconciled:
                     texts, meta, _ = self._reuse_loaded_rows(
                         loaded, vectors, texts, meta
@@ -776,7 +810,14 @@ class IndexManager:
                 del loaded
                 self._set_vectors(vectors)
 
-            embedded = self._embed_chunks_into(vectors, texts, meta, touched=touched)
+            embedded = self._embed_chunks_into(
+                vectors,
+                texts,
+                meta,
+                touched=touched,
+                planned=vectors.count + len(texts) if has_saved_rows else None,
+                replace=replace,
+            )
         finally:
             with self._write_lock:
                 self._active_builds = [
@@ -788,10 +829,11 @@ class IndexManager:
                 self._schedule_embedding_flush()
 
         if vectors.count > 0 or reconciled:
-            self._persist(vectors, force=True)
+            written = self._persist(vectors, force=True, replace=replace)
             logger.info(
-                "build_embeddings: embedded %d chunks and saved %d",
+                "build_embeddings: embedded %d chunks and %s %d",
                 embedded,
+                "saved" if written else "did not save",
                 vectors.count,
             )
         else:
@@ -846,6 +888,8 @@ class IndexManager:
         stop: threading.Event | None = None,
         touched: set[str] | None = None,
         from_startup: bool = False,
+        planned: int | None = None,
+        replace: bool = False,
     ) -> int:
         """Embed *texts* into *vectors* in batches, with checkpoint saves.
 
@@ -858,6 +902,8 @@ class IndexManager:
             touched: Paths changed since *texts* was parsed (it grows under
                 ``_write_lock``); their chunks are not added.
             from_startup: The startup build owns the file while it runs.
+            planned: Passed to :meth:`_persist` at each checkpoint.
+            replace: Passed to :meth:`_persist` at each checkpoint.
 
         Returns:
             Number of chunks newly embedded.
@@ -946,16 +992,23 @@ class IndexManager:
                 since_checkpoint = 0
                 # A failed checkpoint costs only a re-embed: the build goes on.
                 try:
-                    self._persist(vectors, force=True, from_startup=from_startup)
+                    written = self._persist(
+                        vectors,
+                        force=True,
+                        from_startup=from_startup,
+                        planned=planned,
+                        replace=replace,
+                    )
                 except Exception:
                     logger.exception(
                         "build_embeddings: could not save a checkpoint to %s",
                         self._embeddings_path,
                     )
                 else:
-                    logger.info(
-                        "build_embeddings: checkpoint at %d chunks", vectors.count
-                    )
+                    if written:
+                        logger.info(
+                            "build_embeddings: checkpoint at %d chunks", vectors.count
+                        )
         if skipped_paths:
             logger.warning(
                 "build_embeddings: %d chunk(s) exceeded the embedding request "
@@ -1163,12 +1216,21 @@ class IndexManager:
         built = VectorIndex(self._embedding_provider)
         dropped = 0
         loaded = self._read_snapshot()
+        was_read = loaded is not None
         if loaded is not None and loaded.count > 0:
             texts, meta, dropped = self._reuse_loaded_rows(loaded, built, texts, meta)
         del loaded  # its matrix is released before embedding starts
 
+        # A file that was read has given all it can, so a checkpoint may
+        # replace it once the whole build would.  One that could not be read
+        # may still be good: there the guard sees the rows so far.
         embedded = self._embed_chunks_into(
-            built, texts, meta, stop=self._startup_stop, from_startup=True
+            built,
+            texts,
+            meta,
+            stop=self._startup_stop,
+            from_startup=True,
+            planned=built.count + len(texts) if was_read else None,
         )
         if self._startup_stop.is_set():
             raise _BuildCancelled
@@ -1422,7 +1484,7 @@ class IndexManager:
                 if entry[1] is not None and entry[2]:
                     vectors.add_vectors(entry[1], entry[2])
 
-            self._persist(vectors)
+            self._persist_or_log(vectors)
             logger.debug("Flushed deferred embeddings for %d paths", len(paths))
 
     def cancel_flush_timer(self) -> None:
