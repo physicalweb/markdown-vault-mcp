@@ -371,7 +371,8 @@ class TestExcludePatternsDuringTheBuild:
 
             provider.gate.set()
             _wait_for(lambda: _state(col) == "ready")
-            _wait_for(lambda: not col._index_mgr._dirty_embeddings)
+            # The flush empties the dirty set before it applies the new vectors.
+            _wait_for(lambda: any("Blueberries" in r["content"] for r in _vector_rows(col)))
             rows = _vector_rows(col)
             beta = " ".join(r["content"] for r in rows if r["path"] == "beta.md")
             assert "Blueberries" in beta
