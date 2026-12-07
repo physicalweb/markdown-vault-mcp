@@ -490,7 +490,7 @@ resolved path escapes `source_dir`, it returns `None` instead of raising.
 
 `Collection.close()` must be called on shutdown to release resources:
 
-1. Flushes any deferred embedding updates (re-embeds dirty documents, saves `.npy`).
+1. Flushes any deferred embedding updates (re-embeds dirty documents, saves the `.npz` snapshot).
 2. Drains the background write-callback queue (waits for pending git commits).
 3. Closes the `GitWriteStrategy` (flushes and pushes pending commits).
 4. Closes the SQLite database connection.
@@ -1204,7 +1204,11 @@ Key methods:
   (L2-normalised internally) **without** calling the provider. Use this when
   embeddings have been computed outside a lock section (see Thread Safety).
 - `delete_by_path(path)` — removes all rows for a document.
-- `save(path)` / `load(path, provider)` — persist/restore sidecar files.
+- `save(path)` / `load(path, provider)` — persist/restore one `.npz` file
+  (`snapshot_path(path)`: the matrix plus the rows' JSON), written to a
+  unique temporary name and moved into place with `os.replace`, so a reader
+  sees one writer's whole index. `load` falls back to the legacy
+  `.npy` + `.json` pair when no `.npz` exists.
 
 ### `providers.py` -- Embedding Providers
 

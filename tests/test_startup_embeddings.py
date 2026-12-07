@@ -151,7 +151,7 @@ class TestStartupBuildFailsSoft:
                 col.build_embeddings()
             # No index was made live or written while gated.
             assert col._vectors is None
-            assert not (tmp_path / "vectors.npy").exists()
+            assert not (tmp_path / "vectors.npz").exists()
             assert "EMBEDDINGS UNAVAILABLE at startup" in caplog.text
 
             # The balance is topped up: the next retry succeeds.
@@ -160,7 +160,7 @@ class TestStartupBuildFailsSoft:
             assert col.stats().semantic_search_available is True
             assert col.embeddings_status()["available"] is True
             assert col.search("bananas", mode="semantic")
-            assert (tmp_path / "vectors.npy").exists()
+            assert (tmp_path / "vectors.npz").exists()
             assert "EMBEDDINGS READY after retry" in caplog.text
         finally:
             col.close()
@@ -292,7 +292,7 @@ class TestChangesDuringTheBuild:
 
             # Nothing live, nothing written, before the swap.
             assert col._vectors is None
-            assert not (tmp_path / "vectors.npy").exists()
+            assert not (tmp_path / "vectors.npz").exists()
 
             provider.gate.set()
             _wait_for(lambda: _state(col) == "ready")
@@ -345,7 +345,7 @@ class TestChangesDuringTheBuild:
         assert not thread.is_alive()
         assert provider.calls == 1
         assert col._vectors is None
-        assert not (tmp_path / "vectors.npy").exists()
+        assert not (tmp_path / "vectors.npz").exists()
         col.close()
 
 
@@ -366,7 +366,7 @@ class TestExcludePatternsDuringTheBuild:
             col.reindex()  # a git pull's reindex while the build holds old beta
 
             assert col._vectors is None
-            assert not (tmp_path / "vectors.npy").exists()
+            assert not (tmp_path / "vectors.npz").exists()
             assert "beta.md" in col._index_mgr._dirty_embeddings
 
             provider.gate.set()

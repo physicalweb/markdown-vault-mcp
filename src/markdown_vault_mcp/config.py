@@ -64,8 +64,11 @@ class CollectionConfig:
             :exc:`~markdown_vault_mcp.exceptions.ReadOnlyError`.
         index_path: Path to the persistent SQLite index file.  ``None``
             (default) uses an in-memory database.
-        embeddings_path: Base path for vector index sidecar files.  ``None``
-            (default) means semantic search is disabled.
+        embeddings_path: Path the vector index file is named from (saved as
+            one ``.npz`` with the suffix replaced).  ``None`` (default) means
+            semantic search is disabled.
+        embeddings_save_interval_s: Minimum seconds between in-task writes of
+            the vector index file.  ``0`` (default) writes on every change.
         state_path: Path to the hash-state JSON file used by
             :class:`~markdown_vault_mcp.tracker.ChangeTracker`.  ``None``
             defaults to ``{source_dir}/.markdown_vault_mcp/state.json``.
@@ -181,6 +184,7 @@ class CollectionConfig:
     read_only: bool = True
     index_path: Path | None = None
     embeddings_path: Path | None = None
+    embeddings_save_interval_s: int = 0
     state_path: Path | None = None
     indexed_frontmatter_fields: list[str] | None = None
     required_frontmatter: list[str] | None = None
@@ -271,6 +275,7 @@ class CollectionConfig:
             "read_only": self.read_only,
             "index_path": self.index_path,
             "embeddings_path": self.embeddings_path,
+            "embeddings_save_interval_s": self.embeddings_save_interval_s,
             "state_path": self.state_path,
             "indexed_frontmatter_fields": self.indexed_frontmatter_fields,
             "required_frontmatter": self.required_frontmatter,
@@ -371,8 +376,16 @@ def load_config() -> CollectionConfig:
     - ``MARKDOWN_VAULT_MCP_SOURCE_DIR`` (required): path to markdown files.
     - ``MARKDOWN_VAULT_MCP_READ_ONLY``: disable write tools; default ``true``.
     - ``MARKDOWN_VAULT_MCP_INDEX_PATH``: SQLite index path; default in-memory.
-    - ``MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH``: embeddings directory; default
-      disabled.
+    - ``MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH``: path the vector index file is
+      named from (one ``.npz``, the suffix replaced, e.g.
+      ``/data/vectors/embeddings`` → ``/data/vectors/embeddings.npz``);
+      default disabled.
+    - ``MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S``: minimum seconds
+      between in-task writes of the vector index file; a change within the
+      interval is written later (at the next change after it, at a build
+      checkpoint or end, or on shutdown).  The file is reconciled with the
+      tree by content hash at start, so a held-back write costs only a
+      re-embed.  Default ``0`` (write on every change).
     - ``MARKDOWN_VAULT_MCP_STATE_PATH``: state file path; default
       ``{source_dir}/.markdown_vault_mcp/state.json``.
     - ``MARKDOWN_VAULT_MCP_INDEXED_FIELDS``: comma-separated frontmatter
@@ -513,6 +526,23 @@ def load_config() -> CollectionConfig:
         Path(raw_embeddings_path) if raw_embeddings_path else None
     )
     logger.debug("load_config: embeddings_path=%s", embeddings_path)
+
+    raw_save_interval = (_env("EMBEDDINGS_SAVE_INTERVAL_S") or "").strip()
+    try:
+        embeddings_save_interval_s = int(raw_save_interval) if raw_save_interval else 0
+    except ValueError as exc:
+        raise ValueError(
+            "MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S must be a non-negative "
+            f"integer, got {raw_save_interval!r}"
+        ) from exc
+    if embeddings_save_interval_s < 0:
+        raise ValueError(
+            "MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S must be a non-negative "
+            f"integer, got {embeddings_save_interval_s}"
+        )
+    logger.debug(
+        "load_config: embeddings_save_interval_s=%s", embeddings_save_interval_s
+    )
 
     raw_state_path = (_env("STATE_PATH") or "").strip()
     state_path: Path | None = Path(raw_state_path) if raw_state_path else None
@@ -896,6 +926,7 @@ def load_config() -> CollectionConfig:
         read_only=read_only,
         index_path=index_path,
         embeddings_path=embeddings_path,
+        embeddings_save_interval_s=embeddings_save_interval_s,
         state_path=state_path,
         indexed_frontmatter_fields=indexed_frontmatter_fields,
         required_frontmatter=required_frontmatter,

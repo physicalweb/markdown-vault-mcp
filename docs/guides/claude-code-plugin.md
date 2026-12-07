@@ -61,7 +61,7 @@ The plugin wires up the following env vars. Vars with a default are filled in wh
 | `MARKDOWN_VAULT_MCP_EXCLUDE` | `.obsidian/**,.trash/**,.git/**` | Comma-separated glob patterns to exclude from indexing |
 | `MARKDOWN_VAULT_MCP_GIT_REPO_URL` | _(empty)_ | Remote repository URL for git-backed vault sync; leave empty to disable git integration |
 | `MARKDOWN_VAULT_MCP_GIT_TOKEN` | _(empty)_ | Personal access token for the git remote; leave empty to disable git integration |
-| `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` | _(empty)_ | Base path for the embeddings `.npy` sidecar (runtime appends the suffix); leave empty to disable semantic search |
+| `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` | _(empty)_ | Path the embeddings file is named from (saved as one `.npz` with the suffix replaced); leave empty to disable semantic search |
 | `MARKDOWN_VAULT_MCP_INDEX_PATH` | _(empty)_ | Override the FTS5 SQLite index file path; leave empty to use an in-memory index (rebuilt on every startup) |
 | `OLLAMA_HOST` | `http://localhost:11434` | Base URL for the Ollama API; only used when `MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER=ollama` |
 

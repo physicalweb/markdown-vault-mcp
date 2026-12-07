@@ -270,21 +270,21 @@ def test_a_purge_does_not_read_the_vector_index_at_startup(
     _hold_secret(old, vault)
     old._vectors.save(tmp_path / "emb")
     old.close()
-    saved = (tmp_path / "emb.npy").read_bytes()
+    saved = (tmp_path / "emb.npz").read_bytes()
 
-    (tmp_path / "emb.npy").write_bytes(b"not an array")
+    (tmp_path / "emb.npz").write_bytes(b"not an array")
     col = _collection(
         vault, tmp_path, mock_provider, index_path=db, exclude_patterns=patterns
     )
     col.build_index()
     assert col.search("xylophone") == []
 
-    (tmp_path / "emb.npy").write_bytes(saved)
+    (tmp_path / "emb.npz").write_bytes(saved)
     col._index_mgr.flush_dirty_embeddings()
     held = {m["path"] for m in col._vectors._metadata}
     assert "home.md" in held
     assert held <= INSIDE
-    assert "xylophone" not in (tmp_path / "emb.json").read_text()
+    assert b"xylophone" not in (tmp_path / "emb.npz").read_bytes()
 
 
 def test_prompts_are_confined_however_the_root_is_spelled(vault, tmp_path) -> None:

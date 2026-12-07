@@ -113,7 +113,8 @@ def make_collection_lifespan(config: CollectionConfig) -> Any:
         # a named "not ready" until the build swaps its index in.  A failed build
         # (a provider out of credits, a rate limit) is logged loudly and retried
         # on a bounded backoff; it never ends the process (AGO-932).  An index
-        # already on disk is loaded instead of rebuilt.
+        # already on disk is reconciled with the tree by content hash, and only
+        # what changed is embedded (AGO-1046).
         if kwargs.get("embedding_provider") is not None:
             collection.start_background_embeddings()
 
