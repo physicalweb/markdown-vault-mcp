@@ -2444,7 +2444,7 @@ class TestLifespanAutoEmbeddings:
         """With EMBEDDINGS_PATH set, startup builds vectors automatically."""
         from unittest.mock import patch
 
-        from .conftest import MockEmbeddingProvider
+        from .conftest import MockEmbeddingProvider, wait_for_embeddings
 
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_READ_ONLY", raising=False)
@@ -2463,8 +2463,7 @@ class TestLifespanAutoEmbeddings:
         ):
             server = make_server()
             async with Client(server) as client:
-                result = await client.call_tool_mcp("embeddings_status", {})
-        data = json.loads(result.content[0].text)
+                data = await wait_for_embeddings(client)
         assert data["chunk_count"] > 0
 
     async def test_subsequent_startup_skips_rebuild(
@@ -2476,7 +2475,7 @@ class TestLifespanAutoEmbeddings:
         """With existing embeddings on disk, startup loads them without rebuilding."""
         from unittest.mock import patch
 
-        from .conftest import MockEmbeddingProvider
+        from .conftest import MockEmbeddingProvider, wait_for_embeddings
 
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_READ_ONLY", raising=False)
@@ -2493,8 +2492,8 @@ class TestLifespanAutoEmbeddings:
         ):
             server = make_server()
             async with Client(server) as client:
-                r1 = await client.call_tool_mcp("embeddings_status", {})
-        count1 = json.loads(r1.content[0].text)["chunk_count"]
+                r1 = await wait_for_embeddings(client)
+        count1 = r1["chunk_count"]
         assert count1 > 0
 
         # Second startup: should load from disk, not re-embed.
@@ -2513,8 +2512,8 @@ class TestLifespanAutoEmbeddings:
         ):
             server2 = make_server()
             async with Client(server2) as client2:
-                r2 = await client2.call_tool_mcp("embeddings_status", {})
-        count2 = json.loads(r2.content[0].text)["chunk_count"]
+                r2 = await wait_for_embeddings(client2)
+        count2 = r2["chunk_count"]
         assert count2 == count1
         # embed() must NOT have been called — vectors were loaded from disk.
         assert embed_calls == [], f"embed() was called with {embed_calls} texts"

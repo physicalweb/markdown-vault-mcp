@@ -303,7 +303,7 @@ class TestIncludeSemanticEdges:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """include_semantic=True with embeddings configured adds semantic edges."""
-        from .conftest import MockEmbeddingProvider
+        from .conftest import MockEmbeddingProvider, wait_for_embeddings
 
         embeddings_path = str(tmp_path / "embeddings")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
@@ -315,6 +315,7 @@ class TestIncludeSemanticEdges:
         ):
             server = make_server()
             async with Client(server) as client:
+                await wait_for_embeddings(client)
                 result = await client.call_tool(
                     _hashed("vault_graph_neighborhood"),
                     {"path": "simple.md", "include_semantic": True},
@@ -337,7 +338,7 @@ class TestIncludeSemanticEdges:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Semantic edges are deduplicated — A↔B appears only once."""
-        from .conftest import MockEmbeddingProvider
+        from .conftest import MockEmbeddingProvider, wait_for_embeddings
 
         embeddings_path = str(tmp_path / "embeddings")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
@@ -349,6 +350,7 @@ class TestIncludeSemanticEdges:
         ):
             server = make_server()
             async with Client(server) as client:
+                await wait_for_embeddings(client)
                 result = await client.call_tool(
                     _hashed("vault_graph_neighborhood"),
                     {"path": "simple.md", "include_semantic": True},
@@ -368,7 +370,7 @@ class TestIncludeSemanticEdges:
     ) -> None:
         """With depth=0 only the center node is in the graph; similar notes are
         added as new nodes (exercises the `if sr.path not in nodes` branch)."""
-        from .conftest import MockEmbeddingProvider
+        from .conftest import MockEmbeddingProvider, wait_for_embeddings
 
         embeddings_path = str(tmp_path / "embeddings")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
@@ -380,6 +382,7 @@ class TestIncludeSemanticEdges:
         ):
             server = make_server()
             async with Client(server) as client:
+                await wait_for_embeddings(client)
                 result = await client.call_tool(
                     _hashed("vault_graph_neighborhood"),
                     {"path": "simple.md", "depth": 0, "include_semantic": True},

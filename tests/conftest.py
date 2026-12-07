@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -178,3 +181,14 @@ def vault_path(tmp_path: Path, fixtures_path: Path) -> Path:
         shutil.copy2(src, dest)
 
     return vault
+
+
+async def wait_for_embeddings(client) -> dict:
+    """Return ``embeddings_status`` once the background startup build is ready (AGO-932)."""
+    deadline = time.monotonic() + 10
+    while True:
+        result = await client.call_tool_mcp("embeddings_status", {})
+        status = json.loads(result.content[0].text)
+        if status["state"] == "ready" or time.monotonic() > deadline:
+            return status
+        await asyncio.sleep(0.01)
