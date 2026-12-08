@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import time
 
 import pytest
@@ -351,3 +352,36 @@ class TestFindClosestMatchTooWide:
         content = f"{_APPLES} {_FILLER} {_BOATS}"
         result = find_closest_match(f"{_APPLES} {_BOATS}", content)
         assert "Sentence 9" not in result.get("file_text", "")
+
+
+class TestFindClosestMatchPastTheWordCap:
+    """Only old_text's first words are located, but the first difference may stand after them."""
+
+    @pytest.mark.parametrize("drift", [3, 30, 42, 54])
+    def test_a_drift_on_any_line_of_a_long_passage_is_the_one_named(self, drift: int) -> None:
+        lines = [f"Item{i} tells of the thing called name{i}, and of the use that use{i} had." for i in range(55)]
+        content = "# Title\n\n" + "\n".join(lines) + "\n\ntail\n"
+        old = "\n".join(lines).replace(f"name{drift},", f"other{drift},")
+        result = find_closest_match(old, content)
+        assert result["closest_match_line"] == drift + 3
+        assert result["expected_snippet"] != result["found_snippet"]
+        assert f"name{drift}," in result["file_text"]
+        assert result["file_text"] in content
+        assert result["file_text_cut"] is True
+
+    @pytest.mark.parametrize("alphabet", ["אבגדהוזחטיכלמנסעפצקרשת", "天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往"])
+    def test_seven_hundred_characters_of_another_script(self, alphabet: str) -> None:
+        rnd = random.Random(5)
+        gap = " " if alphabet[0] == "א" else ""
+        para = gap.join("".join(rnd.choices(alphabet, k=4)) for _ in range(240))[:700].strip()
+        old = para[:650] + "X" + para[651:]
+        result = find_closest_match(old, f"{para[:90][::-1]}\n\n{para}\n\nend\n")
+        assert result["closest_match_line"] == 3
+        assert result["first_diff_char"] == 650
+        assert result["expected_snippet"] != result["found_snippet"]
+        assert result["file_text"] == para
+        assert "file_text_cut" not in result
+
+    def test_a_tie_on_one_line_lists_each_place(self) -> None:
+        two = "we water the tall red ferns, then we water the tall pale ferns"
+        assert find_closest_match("we water the tall old ferns", two) == {"near_lines": [1, 1]}

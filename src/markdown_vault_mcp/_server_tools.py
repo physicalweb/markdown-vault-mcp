@@ -1677,8 +1677,14 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
             if exc.found_snippet is not None:
                 parts.append(f"found: {exc.found_snippet!r}")
             if exc.near_lines:
-                lines = ", ".join(map(str, exc.near_lines))
-                parts.append(f"lines {lines} are about equally near, so no text is shown")
+                # The search stops at the six nearest places, so six may not be all.
+                many = len(exc.near_lines) >= 6
+                lines = sorted(set(exc.near_lines))[:6]
+                where = f"on line{'s' if len(lines) > 1 else ''} {', '.join(map(str, lines))}"
+                parts.append(
+                    f"{'6 places or more' if many else f'{len(exc.near_lines)} places'} are about equally near "
+                    f"({'some ' if many else ''}{where}), so no text is shown"
+                )
             if exc.file_text:
                 # Last and unescaped, so it can be copied as it stands.
                 cut = f"cut: {len(exc.file_text)} characters of a longer passage; " if exc.file_text_cut else ""

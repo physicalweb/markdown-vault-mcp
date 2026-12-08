@@ -742,7 +742,25 @@ class TestEditTool:
         assert "cut: 1500 characters of a longer passage" in cut_text
         assert "more or less than you mean to replace" in cut_text
         tie_text = cast("mcp_types.TextContent", tie.content[0]).text
-        assert "lines 1, 3 are about equally near, so no text is shown" in tie_text
+        assert "2 places are about equally near (on lines 1, 3), so no text is shown" in tie_text
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_edit_miss_tie_on_one_line_and_a_tie_of_many(self) -> None:
+        server = make_server()
+        old = "we water the tall old ferns"
+        many = "\n\n".join(f"we water the tall kind{i} ferns" for i in range(9))
+        async with Client(server) as client:
+            await client.call_tool(
+                "write",
+                {"path": "one.md", "content": "we water the tall red ferns, then we water the tall pale ferns"},
+            )
+            await client.call_tool("write", {"path": "many.md", "content": many})
+            one = await client.call_tool_mcp("edit", {"path": "one.md", "old_text": old, "new_text": "x"})
+            nine = await client.call_tool_mcp("edit", {"path": "many.md", "old_text": old, "new_text": "x"})
+        one_text = cast("mcp_types.TextContent", one.content[0]).text
+        assert "2 places are about equally near (on line 1), so no text is shown" in one_text
+        nine_text = cast("mcp_types.TextContent", nine.content[0]).text
+        assert "6 places or more are about equally near (some on lines " in nine_text
 
     @pytest.mark.usefixtures("_mcp_env_writable")
     async def test_edit_miss_through_an_outside_link_returns_no_text(

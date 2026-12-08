@@ -184,7 +184,7 @@ def find_closest_match(old_text: str, file_content: str) -> dict[str, Any]:
         file region) and ``file_text`` (the file's own text there, a slice of at
         most :data:`FILE_TEXT_MAX_CHARS` characters), with ``file_text_cut``
         when that is not the whole passage.  When several places are about as
-        near, only ``near_lines`` (the line each starts on).  An empty dict when
+        near, only ``near_lines`` (the line each starts on, as found: there may be more).  An empty dict when
         nothing is near enough, or ``old_text`` is whole lines of the file.
     """
     if not old_text.strip() or len(file_content) > _LOCATE_MAX_FILE_CHARS:
@@ -195,9 +195,12 @@ def find_closest_match(old_text: str, file_content: str) -> dict[str, Any]:
     if not places:
         return {}
     if len(places) > 1:
-        return {"near_lines": sorted({file_content.count("\n", 0, a) + 1 for a, _ in places})}
+        return {"near_lines": sorted(file_content.count("\n", 0, a) + 1 for a, _ in places)}
     start, end = places[0]
-    old_at, file_at = _first_divergence(old_text, file_content, start, end)
+    if len(_WORD.findall(old_text)) > _LOCATE_MAX_WORDS:
+        # Only its first words were placed: the passage runs on for as long as old_text does.
+        end = max(end, min(len(file_content), start + len(old_text.strip())))
+    old_at, file_at = _first_divergence(old_text, file_content, start)
 
     region = file_content[start:end]
     cut_at = max(0, min(file_at - start - FILE_TEXT_MAX_CHARS // 3, len(region) - FILE_TEXT_MAX_CHARS))
@@ -211,7 +214,7 @@ def find_closest_match(old_text: str, file_content: str) -> dict[str, Any]:
         "found_snippet": found_line[max(0, found_char - ctx) : found_char + ctx],
         "file_text": region[cut_at : cut_at + FILE_TEXT_MAX_CHARS],
     }
-    if len(region) > FILE_TEXT_MAX_CHARS or len(_WORD.findall(old_text)) > _LOCATE_MAX_WORDS:
+    if len(region) > FILE_TEXT_MAX_CHARS:
         result["file_text_cut"] = True
     return result
 
@@ -225,10 +228,11 @@ def _line_at(text: str, pos: int) -> tuple[str, int]:
     return text[start : end if end >= 0 else len(text)], pos - start
 
 
-def _first_divergence(old_text: str, file_content: str, start: int, end: int) -> tuple[int, int]:
-    """Return where *old_text* and the file's text at *start*..*end* first differ, as a position in each."""
+def _first_divergence(old_text: str, file_content: str, start: int) -> tuple[int, int]:
+    """Return where *old_text* and the file's text from *start* first differ, as a position in each."""
     lead = len(old_text) - len(old_text.lstrip())
     n = 0
+    end = len(file_content)
     while lead + n < len(old_text) and start + n < end and old_text[lead + n] == file_content[start + n]:
         n += 1
     if not old_text[lead + n :].strip():  # only the space around it differs
