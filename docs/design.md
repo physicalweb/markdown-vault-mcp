@@ -1061,18 +1061,16 @@ if the file does not exist. Raises `EditConflictError` if `old_text` is
 not found (after both exact and normalized matching) or appears more than
 once. When both exact and normalized match fail, `EditConflictError`
 carries optional diagnostic fields: `closest_match_line`, `first_diff_char`,
-`expected_snippet`, `found_snippet`. For a multi-line `old_text` these
-locate the *first line that genuinely diverges* from the file — the
-diagnostic anchors on the first line, then walks subsequent lines so a
-later-line mismatch is reported rather than a perfectly-matching first line.
-When no whole line is similar enough (a short `old_text` inside a paragraph
-kept on one line), `old_text` is looked for inside the lines, by its words: the
-place where at least 0.6 of it stands in order. A fifth field, `file_text`, is
-the file's own text at the place found, at most 300 characters, returned
-unescaped at the end of the `edit` tool's error so it can be copied. Line numbers
-count the whole file, in a line-range edit too. The fields are omitted (left
-`None`) when nothing in the file is similar enough, or every line of `old_text`
-matches the file region.
+`expected_snippet`, `found_snippet` (the *first divergence* from the file) and
+`file_text`, the file's own passage there, at most 1,500 characters
+(`file_text_cut` when it is not all of it), which the `edit` tool gives unescaped
+at the end of its error. `old_text` is looked for by its words, wherever the lines
+break (at least 0.6 of it in order, in a passage of about its length), then by
+whole lines (the whole run at least 0.6 similar, never its first line alone). A
+wrong place is worse than none: when several places are about as near, only their
+lines are given (`near_lines`). Line numbers count the whole file, in a line-range
+edit too. The fields are left unset when nothing in the file is near enough, or
+`old_text` is in it.
 
 **`delete()` behavior**: removes the file from disk, deletes FTS and embedding
 entries, triggers `on_write`. Raises `DocumentNotFoundError` if not found.

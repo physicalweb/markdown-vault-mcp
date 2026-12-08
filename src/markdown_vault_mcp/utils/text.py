@@ -27,15 +27,17 @@ CHAR_SUBS: dict[str, str] = {
 }
 
 
-#: The most of a file's own text an edit miss returns.
-FILE_TEXT_MAX_CHARS = 300
+#: The most of a file's own text an edit miss returns. A passage is about as long
+#: as the old_text that was sent, so most come whole: a cut one can be copied as if
+#: it were all, and this is still far less than the read it spares.
+FILE_TEXT_MAX_CHARS = 1500
 
 # A word for locating text inside a line: a run of letters or digits, or any
 # other single character (so a CJK text is compared character by character).
 _WORD = re.compile(r"[0-9A-Za-z\u00c0-\u024f]+|\S")
 # Only this much of old_text is located: enough to place it, and the alignment's
 # cost grows with its square (edit holds the write lock while it runs).
-_LOCATE_MAX_WORDS = 300
+_LOCATE_MAX_WORDS = 400
 # Above this a file is not searched inside its lines.
 _LOCATE_MAX_FILE_CHARS = 4_000_000
 
@@ -164,116 +166,140 @@ def build_position_map(original: str, normalized: str) -> list[int]:
 def find_closest_match(old_text: str, file_content: str) -> dict[str, Any]:
     """Find the closest fuzzy match for diagnostic error reporting.
 
-    Anchors on the first line of *old_text* — the file line most similar to
-    it (``difflib.SequenceMatcher`` ratio >= 0.6) — then walks the remaining
-    lines of *old_text* against the file region starting at that anchor to
-    locate the *first line that genuinely diverges*.  This matters for
-    multi-line ``old_text``: when the first line matches the file exactly,
-    reporting that line would show two identical snippets and a meaningless
-    diff position; the real mismatch is on a later line.
-
-    When no whole line is that similar (a short ``old_text`` inside a
-    paragraph kept on one line), the text is looked for inside the lines, by
-    its words (:func:`_locate_inside`).
+    *old_text* is looked for by its words, wherever the lines break
+    (:func:`_by_words`), then, if that finds nothing, by whole lines
+    (:func:`_by_lines`: a few words, or letters out of order).  A wrong place is
+    worse than none: a place is reported only when the whole of *old_text* is
+    near the text there, and no other place is about as near.
 
     Args:
         old_text: The text the caller tried to match.
-        file_content: The full file content.
+        file_content: The text searched.
 
     Returns:
         A dict with ``closest_match_line`` (1-based file line of the first
-        divergent line), ``first_diff_char`` (char offset within that line),
-        ``expected_snippet`` (the divergent ``old_text`` line), and
-        ``found_snippet`` (the corresponding file line, empty if ``old_text``
-        extends past the file region), and ``file_text`` (the file's own text
-        there, a slice of at most :data:`FILE_TEXT_MAX_CHARS` characters that
-        can be copied as the next ``old_text``).  Returns an empty dict when no
-        useful diagnostic can be produced — nothing in the file is similar
-        enough, or ``old_text`` is in the file (no genuine divergence to point
-        at).
+        divergence), ``first_diff_char`` (its char offset within that line),
+        ``expected_snippet`` (the divergent ``old_text`` line), ``found_snippet``
+        (the corresponding file line, empty if ``old_text`` extends past the
+        file region) and ``file_text`` (the file's own text there, a slice of at
+        most :data:`FILE_TEXT_MAX_CHARS` characters), with ``file_text_cut``
+        when that is not the whole passage.  When several places are about as
+        near, only ``near_lines`` (the line each starts on).  An empty dict when
+        nothing is near enough, or ``old_text`` is whole lines of the file.
     """
+    if not old_text.strip() or len(file_content) > _LOCATE_MAX_FILE_CHARS:
+        return {}
+    if f"\n{old_text}\n" in f"\n{file_content}\n":
+        return {}
+    places = _by_words(old_text, file_content) or _by_lines(old_text, file_content)
+    if not places:
+        return {}
+    if len(places) > 1:
+        return {"near_lines": sorted({file_content.count("\n", 0, a) + 1 for a, _ in places})}
+    start, end = places[0]
+    old_at, file_at = _first_divergence(old_text, file_content, start, end)
+
+    region = file_content[start:end]
+    cut_at = max(0, min(file_at - start - FILE_TEXT_MAX_CHARS // 3, len(region) - FILE_TEXT_MAX_CHARS))
+    expected_line, expected_char = _line_at(old_text, old_at)
+    found_line, found_char = _line_at(file_content, file_at)
+    ctx = 30
+    result: dict[str, Any] = {
+        "closest_match_line": file_content.count("\n", 0, file_at) + 1 + (file_at > len(file_content)),
+        "first_diff_char": found_char,
+        "expected_snippet": expected_line[max(0, expected_char - ctx) : expected_char + ctx],
+        "found_snippet": found_line[max(0, found_char - ctx) : found_char + ctx],
+        "file_text": region[cut_at : cut_at + FILE_TEXT_MAX_CHARS],
+    }
+    if len(region) > FILE_TEXT_MAX_CHARS or len(_WORD.findall(old_text)) > _LOCATE_MAX_WORDS:
+        result["file_text_cut"] = True
+    return result
+
+
+def _line_at(text: str, pos: int) -> tuple[str, int]:
+    """Return the line of *text* that holds *pos*, and *pos*'s offset in it (past the end: an empty line)."""
+    if pos > len(text):
+        return "", 0
+    start = text.rfind("\n", 0, pos) + 1
+    end = text.find("\n", pos)
+    return text[start : end if end >= 0 else len(text)], pos - start
+
+
+def _first_divergence(old_text: str, file_content: str, start: int, end: int) -> tuple[int, int]:
+    """Return where *old_text* and the file's text at *start*..*end* first differ, as a position in each."""
+    lead = len(old_text) - len(old_text.lstrip())
+    n = 0
+    while lead + n < len(old_text) and start + n < end and old_text[lead + n] == file_content[start + n]:
+        n += 1
+    if not old_text[lead + n :].strip():  # only the space around it differs
+        return 0, start
+    # Past the end of a whole line: the difference is the line after it.
+    if old_text[lead + n] == "\n" and file_content[start + n : start + n + 1] in ("", "\n"):
+        n += 1
+    return lead + n, start + n
+
+
+def _several_as_near(scored: list[tuple[float, tuple[int, int]]]) -> list[tuple[int, int]]:
+    """Return the nearest place, with every other, apart from it, that is about as near."""
+    places: list[tuple[int, int]] = []
+    top = max((score for score, _ in scored), default=0.0)
+    for score, (a, b) in sorted(scored, reverse=True):
+        if score >= top - 0.1 and all(b <= c or a >= d for c, d in places):
+            places.append((a, b))
+    return places
+
+
+def _by_lines(old_text: str, file_content: str) -> list[tuple[int, int]]:
+    """Find the runs of whole lines nearest to *old_text*, at least 0.6 similar as a whole.
+
+    Lines similar to its first line (``difflib.SequenceMatcher`` ratio >= 0.6)
+    are the candidates; each is judged with the lines after it, since a blank
+    line, a rule or a repeated heading is like many others.
+    """
+    if len(old_text) > 2000:  # the comparison is by character
+        return []
     old_lines = old_text.split("\n")
     file_lines = file_content.split("\n")
-
-    best_ratio = 0.0
-    anchor_idx = -1  # 0-based index into file_lines
     first = old_lines[0]
+    candidates: list[tuple[float, int]] = []
     for i, line in enumerate(file_lines):
-        # A ratio is at most 2*shorter/(both): skip the lines that cannot be
-        # the anchor, most of all the long ones, whose comparison is slow.
+        # A ratio is at most 2*shorter/(both): skip the lines that cannot reach it.
         total = len(first) + len(line)
-        if total and 2 * min(len(first), len(line)) / total < max(0.6, best_ratio):
+        if total and 2 * min(len(first), len(line)) / total < 0.6:
             continue
-        ratio = SequenceMatcher(None, first, line).ratio()
-        if ratio > best_ratio:
-            best_ratio = ratio
-            anchor_idx = i
-
-    if best_ratio < 0.6:
-        return _locate_inside(old_text, file_content)
-
-    # Walk old_text lines against the file region; find the first that differs.
-    diff_offset: int | None = None
-    for offset, old_line in enumerate(old_lines):
-        file_idx = anchor_idx + offset
-        file_line = file_lines[file_idx] if file_idx < len(file_lines) else None
-        if file_line is None or old_line != file_line:
-            diff_offset = offset
-            break
-
-    if diff_offset is None:
-        # Every line of old_text matched the file region — no genuine
-        # divergence to point at.  Emit no diagnostic rather than a
-        # misleading one with two identical snippets.
-        return {}
-
-    expected_line = old_lines[diff_offset]
-    file_idx = anchor_idx + diff_offset
-    found_line = file_lines[file_idx] if file_idx < len(file_lines) else ""
-
-    # First character difference within the divergent line pair.
-    diff_pos = 0
-    min_len = min(len(expected_line), len(found_line))
-    while diff_pos < min_len and expected_line[diff_pos] == found_line[diff_pos]:
-        diff_pos += 1
-
-    ctx = 30
-    region = "\n".join(file_lines[anchor_idx : anchor_idx + len(old_lines)])
-    focus = len("\n".join(file_lines[anchor_idx:file_idx])) + 1 + diff_pos
-    if diff_offset == 0:
-        focus = diff_pos
-    return {
-        "closest_match_line": file_idx + 1,
-        "first_diff_char": diff_pos,
-        "expected_snippet": expected_line[max(0, diff_pos - ctx) : diff_pos + ctx],
-        "found_snippet": found_line[max(0, diff_pos - ctx) : diff_pos + ctx],
-        "file_text": _bounded(region, focus),
-    }
+        ratio = 1.0 if first == line else SequenceMatcher(None, first, line, autojunk=False).ratio()
+        if ratio >= 0.6:
+            candidates.append((ratio, i))
+    candidates.sort(key=lambda c: (-c[0], c[1]))
+    if len(candidates) > 50:  # too common a line to place anything
+        return []
+    starts = [0]
+    for line in file_lines:
+        starts.append(starts[-1] + len(line) + 1)
+    scored: list[tuple[float, tuple[int, int]]] = []
+    for _, i in candidates:
+        region = "\n".join(file_lines[i : i + len(old_lines)])
+        total = len(old_text) + len(region)
+        if 2 * min(len(old_text), len(region)) / total < 0.6:
+            continue
+        ratio = SequenceMatcher(None, old_text, region, autojunk=False).ratio()
+        if ratio >= 0.6:
+            scored.append((ratio, (starts[i], starts[i] + len(region))))
+    return _several_as_near(scored)
 
 
-def _bounded(text: str, focus: int) -> str:
-    """Return the slice of *text*, at most FILE_TEXT_MAX_CHARS long, that holds *focus*."""
-    start = max(0, min(focus - FILE_TEXT_MAX_CHARS // 3, len(text) - FILE_TEXT_MAX_CHARS))
-    return text[start : start + FILE_TEXT_MAX_CHARS]
-
-
-def _locate_inside(old_text: str, file_content: str) -> dict[str, Any]:
+def _by_words(old_text: str, file_content: str) -> list[tuple[int, int]]:
     """Find where *old_text* nearly stands in *file_content*, wherever the lines break.
 
     Pairs of neighbouring words that both texts hold vote for the place where
     *old_text* would start; the best few places are aligned word by word.  A
-    place is reported only when at least 0.6 of *old_text* (by characters)
-    stands there in order.
-
-    Returns:
-        :func:`find_closest_match`'s dict, or an empty one.
+    place counts only when at least 0.6 of *old_text* (by characters; 0.75 of a
+    few words) stands there in order, in a passage of about its length.
     """
-    if not old_text or old_text in file_content or len(file_content) > _LOCATE_MAX_FILE_CHARS:
-        return {}
     old_spans = [m.span() for m in _WORD.finditer(old_text)][:_LOCATE_MAX_WORDS]
     old_words = [old_text[a:b].lower() for a, b in old_spans]
     if len(old_words) < 3:
-        return {}
+        return []
     file_spans = [m.span() for m in _WORD.finditer(file_content)]
     file_words = [file_content[a:b].lower() for a, b in file_spans]
 
@@ -284,7 +310,7 @@ def _locate_inside(old_text: str, file_content: str) -> dict[str, Any]:
             at.append(i)
     # Votes are pooled in half-overlapping buckets, so a place at a bucket's
     # edge, or one shifted by a few inserted words, keeps its votes together.
-    step = max(4, len(old_words) // 8)
+    step = max(2, len(old_words) // 8)
     votes: Counter[int] = Counter()
     for j, pair in enumerate(pairwise(file_words)):
         for i in pairs.get(pair, ()):
@@ -292,41 +318,82 @@ def _locate_inside(old_text: str, file_content: str) -> dict[str, Any]:
             votes[bucket] += 1
             votes[bucket - 1] += 1
 
-    best_score = 0
-    best: tuple[int, list[Any]] | None = None
-    for bucket, _ in votes.most_common(3):
+    needed = 0.6 if len(old_words) >= 6 else 0.75
+    total = sum(map(len, old_words))
+    tried: list[int] = []
+    scored: list[tuple[float, tuple[int, int]]] = []
+    for bucket, _ in votes.most_common(30):
+        if any(abs(bucket - t) <= 1 for t in tried):
+            continue  # the same place
+        tried.append(bucket)
         start = max(0, (bucket - 1) * step)
         window = file_words[start : start + len(old_words) + 4 * step]
-        blocks = SequenceMatcher(None, old_words, window, autojunk=False).get_matching_blocks()
-        score = sum(len(w) for a, _, n in blocks for w in old_words[a : a + n])
-        if score > best_score:
-            best_score, best = score, (start, [b for b in blocks if b.size])
-    if best is None or best_score < 0.6 * sum(map(len, old_words)):
-        return {}
+        matcher = SequenceMatcher(None, old_words, window, autojunk=False)
+        blocks = _without_strays([(a, start + b, n) for a, b, n in matcher.get_matching_blocks() if n], old_words, file_words)
+        score = sum(len(w) for a, _, n in blocks for w in old_words[a : a + n]) / total
+        if score >= needed:
+            place = _passage(blocks, old_text, old_spans, file_content, file_spans)
+            if place is not None:
+                scored.append((score, place))
+        if len(tried) == 6:
+            break
+    return _several_as_near(scored)
 
-    start, blocks = best
-    lead, tail = blocks[0], blocks[-1]
-    # The file's words from where old_text's first word would stand to its last.
-    first = max(0, start + lead.b - lead.a)
-    last = min(len(file_words), start + tail.b + len(old_words) - tail.a) - 1
-    region_start, region_end = file_spans[first][0], file_spans[last][1]
-    # The first divergence: the end of the opening run of words both hold.
-    run = lead.size if lead.a == 0 and start + lead.b == first else 0
-    old_at = old_spans[run][0] if run < len(old_spans) else old_spans[-1][1]
-    file_at = file_spans[min(first + run, last)][0] if run else region_start
-    if run == len(old_words):  # only the spaces or line breaks differ
-        same = 0
-        region = file_content[region_start:region_end]
-        while same < min(len(old_text), len(region)) and old_text[same] == region[same]:
-            same += 1
-        old_at, file_at = same, region_start + same
 
-    ctx = 30
-    line_start = file_content.rfind("\n", 0, file_at) + 1
-    return {
-        "closest_match_line": file_content.count("\n", 0, file_at) + 1,
-        "first_diff_char": file_at - line_start,
-        "expected_snippet": old_text[max(0, old_at - ctx) : old_at + ctx],
-        "found_snippet": file_content[max(0, file_at - ctx) : file_at + ctx],
-        "file_text": _bounded(file_content[region_start:region_end], file_at - region_start),
-    }
+def _without_strays(
+    blocks: list[tuple[int, int, int]], old_words: list[str], file_words: list[str]
+) -> list[tuple[int, int, int]]:
+    """Drop the blocks at either end that stretch the passage by more than they match.
+
+    *blocks* are ``(old word, file word, words)``.  A common word ("the") that
+    happens to stand some way off would otherwise pull in all that lies between.
+    """
+
+    def stretch(left: tuple[int, int, int], right: tuple[int, int, int]) -> int:
+        """Characters of the file between the two, less those of old_text between them."""
+        between_file = file_words[left[1] + left[2] : right[1]]
+        between_old = old_words[left[0] + left[2] : right[0]]
+        return sum(map(len, between_file)) - sum(map(len, between_old))
+
+    def matched(block: tuple[int, int, int]) -> int:
+        return sum(map(len, old_words[block[0] : block[0] + block[2]]))
+
+    while len(blocks) > 1 and matched(blocks[0]) <= stretch(blocks[0], blocks[1]):
+        blocks = blocks[1:]
+    while len(blocks) > 1 and matched(blocks[-1]) <= stretch(blocks[-2], blocks[-1]):
+        blocks = blocks[:-1]
+    return blocks
+
+
+def _passage(
+    blocks: list[tuple[int, int, int]],
+    old_text: str,
+    old_spans: list[tuple[int, int]],
+    file_content: str,
+    file_spans: list[tuple[int, int]],
+) -> tuple[int, int] | None:
+    """Return the file's passage (start, end) that stands for *old_text*, or None when it is far longer.
+
+    Where *old_text*'s own first or last words are not there, the passage is
+    extended by as many words, but not into another paragraph unless
+    *old_text* crosses one too.
+    """
+    old_a, file_a, _ = blocks[0]
+    tail_a, tail_b, size = blocks[-1]
+    start, end = file_spans[file_a][0], file_spans[tail_b + size - 1][1]
+    if old_a:
+        ahead = file_spans[max(0, file_a - old_a)][0]
+        gap = file_content.rfind("\n\n", ahead, start)
+        if gap >= 0 and "\n\n" not in old_text[: old_spans[old_a][0]]:
+            ahead = start - len(file_content[gap:start].lstrip())
+        start = ahead
+    missing = len(old_spans) - (tail_a + size)
+    if missing:
+        behind = file_spans[min(len(file_spans), tail_b + size + missing) - 1][1]
+        gap = file_content.find("\n\n", end, behind)
+        if gap >= 0 and "\n\n" not in old_text[old_spans[tail_a + size - 1][1] : old_spans[-1][1]]:
+            behind = max(end, gap)
+        end = behind
+    if end - start > 1.5 * (old_spans[-1][1] - old_spans[0][0]) + 40:
+        return None
+    return start, end

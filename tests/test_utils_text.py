@@ -214,13 +214,21 @@ class TestFindClosestMatchInsideALine:
         line = _LONG.split("\n")[2]
         assert line[: result["first_diff_char"]].endswith("The reader keeps the ")
 
-    def test_the_text_is_a_slice_of_the_file_and_bounded(self) -> None:
-        old = _FILLER.replace("matter 210", "matter two hundred")
-        result = find_closest_match(old, _LONG)
+    def test_a_long_text_is_a_bounded_slice_of_the_file_and_says_it_is_cut(self) -> None:
+        para = " ".join(f"Item{i} concerns the thing called name{i} and its use{i}." for i in range(70))
+        content = f"intro\n\n{para}\n\ntail"
+        result = find_closest_match(para.replace("name30 and", "name thirty and"), content)
         text = result["file_text"]
-        assert text in _LONG
-        assert len(text) <= FILE_TEXT_MAX_CHARS
-        assert "matter 210" in text
+        assert text in content
+        assert len(text) == FILE_TEXT_MAX_CHARS
+        assert result["file_text_cut"] is True
+
+    def test_an_800_character_passage_is_returned_whole(self) -> None:
+        para = " ".join(f"Item{i} concerns the thing called name{i}." for i in range(22))
+        assert 750 < len(para) < 1000
+        result = find_closest_match(para.replace("name11.", "elsewhere."), f"{_FILLER} {para} {_FILLER}")
+        assert result["file_text"] == para
+        assert "file_text_cut" not in result
 
     def test_a_cjk_anchor_is_located(self) -> None:
         target = "她把讀到的地方記下來，第二天早上再回來接著讀。"  # noqa: RUF001
@@ -264,3 +272,82 @@ class TestFindClosestMatchInsideALine:
         start = time.perf_counter()
         find_closest_match(old, content)
         assert time.perf_counter() - start < 5.0
+
+_APPLES = "The orchard keeps its apples in the north shed until the frost has passed."
+_BOATS = "Every boat in the harbour carries a lamp, a rope and one spare oar."
+
+
+class TestFindClosestMatchWrongPlace:
+    """A wrong suggestion is worse than none."""
+
+    def test_a_leading_blank_line_does_not_point_at_the_first_paragraph(self) -> None:
+        content = f"# Title\n\nAn opening paragraph of no account.\n\n{_APPLES}\n"
+        old = "\n" + _APPLES.replace("north", "south")
+        assert find_closest_match(old, content)["file_text"] == _APPLES
+
+    def test_a_repeated_heading_points_at_the_section_whose_text_is_near(self) -> None:
+        content = f"## Notes\n\n{_BOATS}\n\n## Notes\n\n{_APPLES}\n"
+        old = "## Notes\n\n" + _APPLES.replace("north", "south")
+        result = find_closest_match(old, content)
+        assert _APPLES in result["file_text"]
+        assert _BOATS not in result["file_text"]
+        assert result["closest_match_line"] == 7
+
+    def test_a_rule_line_does_not_point_at_the_frontmatter(self) -> None:
+        content = f"---\ntitle: T\n---\n\n{_BOATS}\n\n---\n\n{_APPLES}\n"
+        result = find_closest_match("---\n\n" + _APPLES.replace("north", "south"), content)
+        assert _APPLES in result["file_text"]
+        assert "title" not in result["file_text"]
+        assert result["closest_match_line"] == 9
+
+    def test_a_paragraph_without_its_start_does_not_point_at_the_opening(self) -> None:
+        para = f"Before all this there was a lane. {_APPLES} {_BOATS}"
+        old = f"{_APPLES} {_BOATS}".replace("spare oar", "broken oar")
+        result = find_closest_match(old, para)
+        assert result["file_text"] == f"{_APPLES} {_BOATS}"
+        assert result["first_diff_char"] == para.index("spare oar")
+
+    @pytest.mark.parametrize("first", ["", "## Notes", "---"])
+    def test_a_first_line_alone_is_not_a_place(self, first: str) -> None:
+        content = f"---\na: b\n---\n\n## Notes\n\n{_BOATS}\n"
+        assert find_closest_match(f"{first}\nqqq zzz vvv www kkk jjj xxx yyy", content) == {}
+
+    def test_two_places_equally_near_are_named_and_neither_is_shown(self) -> None:
+        a = _APPLES.replace("apples", "pears")
+        b = _APPLES.replace("apples", "plums")
+        result = find_closest_match(_APPLES, f"{a}\n\n{_BOATS}\n\n{b}\n")
+        assert result == {"near_lines": [1, 5]}
+
+    def test_two_places_side_by_side_are_both_seen(self) -> None:
+        result = find_closest_match("- [ ] water the tall ferns", "- [x] water the tall ferns\n- [y] water the tall ferns\n")
+        assert result == {"near_lines": [1, 2]}
+
+    def test_a_clearly_nearer_place_is_shown(self) -> None:
+        far = "The orchard keeps its ladders in the old barn until the frost has gone."
+        near = _APPLES.replace("north", "south")
+        assert find_closest_match(_APPLES, f"{far}\n\n{near}\n")["file_text"] == near
+
+
+class TestFindClosestMatchTooWide:
+    """A stray common word at either end does not stretch the text."""
+
+    def test_at_the_start(self) -> None:
+        content = f"{_FILLER} The vote was close. Our committee approved the new budget for the coming year. {_FILLER}"
+        result = find_closest_match("The committee approved the new budget for the coming year.", content)
+        assert result["file_text"] == "Our committee approved the new budget for the coming year."
+
+    def test_at_the_end(self) -> None:
+        content = f"{_FILLER} The committee approved the new budget for next spring, and nobody said a word about it. {_FILLER}"
+        result = find_closest_match("The committee approved the new budget for it", content)
+        assert "nobody" not in result["file_text"]
+        assert result["file_text"].startswith("The committee approved the new budget for")
+
+    def test_an_estimated_start_does_not_cross_a_paragraph(self) -> None:
+        content = f"{_BOATS}\n\n{_APPLES}\n"
+        old = "On most days in late autumn " + _APPLES[4:]
+        assert find_closest_match(old, content)["file_text"] == _APPLES
+
+    def test_two_halves_far_apart_are_not_one_place(self) -> None:
+        content = f"{_APPLES} {_FILLER} {_BOATS}"
+        result = find_closest_match(f"{_APPLES} {_BOATS}", content)
+        assert "Sentence 9" not in result.get("file_text", "")

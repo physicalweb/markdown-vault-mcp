@@ -1311,6 +1311,8 @@ class DocumentManager:
             except EditConflictError as exc:
                 if exc.closest_match_line is not None:
                     exc.closest_match_line += start_idx  # the file's line, not the range's
+                if exc.near_lines is not None:
+                    exc.near_lines = [n + start_idx for n in exc.near_lines]
                 raise
             lines[start_idx:end_idx] = new_scope.split("\n")
         else:

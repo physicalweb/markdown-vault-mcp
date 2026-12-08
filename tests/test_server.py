@@ -723,6 +723,28 @@ class TestEditTool:
         assert error_text.endswith('\nhe said "it\'s the place" and left for good today')
 
     @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_edit_miss_says_when_its_text_is_cut_and_when_places_tie(self) -> None:
+        server = make_server()
+        para = " ".join(f"Item{i} concerns the thing called name{i} and its use{i}." for i in range(70))
+        line = "The orchard keeps its {} in the north shed until the frost."
+        async with Client(server) as client:
+            await client.call_tool("write", {"path": "cut.md", "content": para})
+            await client.call_tool(
+                "write", {"path": "tie.md", "content": f"{line.format('pears')}\n\n{line.format('plums')}\n"}
+            )
+            cut = await client.call_tool_mcp(
+                "edit", {"path": "cut.md", "old_text": para.replace("name30 and", "name thirty and"), "new_text": "x"}
+            )
+            tie = await client.call_tool_mcp(
+                "edit", {"path": "tie.md", "old_text": line.format("apples"), "new_text": "x"}
+            )
+        cut_text = cast("mcp_types.TextContent", cut.content[0]).text
+        assert "cut: 1500 characters of a longer passage" in cut_text
+        assert "more or less than you mean to replace" in cut_text
+        tie_text = cast("mcp_types.TextContent", tie.content[0]).text
+        assert "lines 1, 3 are about equally near, so no text is shown" in tie_text
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
     async def test_edit_miss_through_an_outside_link_returns_no_text(
         self, vault_path: Path, tmp_path_factory: pytest.TempPathFactory
     ) -> None:
