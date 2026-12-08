@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
+import pytest
+
 from markdown_vault_mcp.utils.text import (
     CHAR_SUBS,
+    FILE_TEXT_MAX_CHARS,
     build_position_map,
     find_closest_match,
     normalize_text,
@@ -190,3 +195,72 @@ class TestFindClosestMatch:
         file_content = "intro\nalpha\nbeta\ngamma\ntail"
         result = find_closest_match(old, file_content)
         assert result == {}
+
+
+# A paragraph as Agora's docs keep it: one line, far longer than an anchor.
+_FILLER = " ".join(f"Sentence {i} speaks of matter {i * 7} and of nothing else." for i in range(60))
+_TARGET = 'The reader keeps the place where "she" stopped, and returns to it on the next morning.'
+_LONG = f"# Title\n\n{_FILLER} {_TARGET} {_FILLER}\n\ntail\n"
+
+
+class TestFindClosestMatchInsideALine:
+    """An anchor inside a long line (a paragraph on one line) is located, and the file's own text returned."""
+
+    def test_a_drifted_anchor_inside_a_long_line_returns_the_files_text(self) -> None:
+        old = "The reader keeps the spot where she stopped, and returns to it on the next morning."
+        result = find_closest_match(old, _LONG)
+        assert result["file_text"] == _TARGET
+        assert result["closest_match_line"] == 3
+        line = _LONG.split("\n")[2]
+        assert line[: result["first_diff_char"]].endswith("The reader keeps the ")
+
+    def test_the_text_is_a_slice_of_the_file_and_bounded(self) -> None:
+        old = _FILLER.replace("matter 210", "matter two hundred")
+        result = find_closest_match(old, _LONG)
+        text = result["file_text"]
+        assert text in _LONG
+        assert len(text) <= FILE_TEXT_MAX_CHARS
+        assert "matter 210" in text
+
+    def test_a_cjk_anchor_is_located(self) -> None:
+        target = "她把讀到的地方記下來，第二天早上再回來接著讀。"  # noqa: RUF001
+        content = "前言。" * 200 + target + "後記。" * 200
+        result = find_closest_match("她把讀過的地方記下來，第二天早上再回來接著讀。", content)  # noqa: RUF001
+        assert target[:-1] in result["file_text"]
+
+    def test_text_wrapped_differently_is_located(self) -> None:
+        content = f"{_FILLER} The reader keeps the place\nwhere she stopped today. {_FILLER}\n"
+        result = find_closest_match("The reader keeps the place where she stopped today.", content)
+        assert result["file_text"] == "The reader keeps the place\nwhere she stopped today."
+        assert result["closest_match_line"] == 1
+
+    def test_an_unrelated_anchor_returns_nothing(self) -> None:
+        assert find_closest_match("Of the ships that left the harbour none came back of late.", _LONG) == {}
+
+    def test_shared_common_words_are_not_a_match(self) -> None:
+        assert find_closest_match("and of nothing but the cold and of the sea she wrote no more", _LONG) == {}
+
+    def test_a_two_word_anchor_returns_nothing(self) -> None:
+        assert find_closest_match("reader kepps", _LONG) == {}
+
+    def test_a_near_line_also_returns_its_text(self) -> None:
+        result = find_closest_match("the quick brown fax", "one\nthe quick brown fox\nthree")
+        assert result["file_text"] == "the quick brown fox"
+
+    def test_past_the_end_still_returns_the_text_there(self) -> None:
+        result = find_closest_match("alpha\nbeta\ngamma", "alpha\nbeta")
+        assert result["file_text"] == "alpha\nbeta"
+
+    @pytest.mark.parametrize("shape", ["paragraphs", "one_line", "repeats"])
+    def test_a_large_file_is_searched_in_bounded_time(self, shape: str) -> None:
+        """edit holds the write lock while this runs."""
+        if shape == "repeats":
+            content = "the same words again and " * 80_000
+        else:
+            content = ("\n" if shape == "paragraphs" else " ").join(_FILLER + f" {i}" for i in range(600))
+        assert len(content) > 1_500_000
+        content += " " + _TARGET
+        old = ("the same words again but " * 400) if shape == "repeats" else _TARGET.replace("place", "spot")
+        start = time.perf_counter()
+        find_closest_match(old, content)
+        assert time.perf_counter() - start < 5.0

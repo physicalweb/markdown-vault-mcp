@@ -1297,6 +1297,13 @@ class TestEdit:
         assert err.expected_snippet is not None
         assert err.found_snippet is not None
 
+    def test_edit_diagnostic_line_in_a_line_range_is_the_files(self, writable: Collection) -> None:
+        """A scoped miss names the line of the file, not of the range."""
+        writable.write("diag4.md", "one\ntwo\nthree\nthe quick brown fox\n")
+        with pytest.raises(EditConflictError) as exc_info:
+            writable.edit("diag4.md", old_text="the quick brown fax", new_text="x", line_start=3, line_end=4)
+        assert exc_info.value.closest_match_line == 4
+
     def test_edit_diagnostic_no_close_match(self, writable: Collection) -> None:
         """No diagnostics when nothing is remotely close."""
         writable.write("diag3.md", "aaaa\nbbbb\ncccc\n")

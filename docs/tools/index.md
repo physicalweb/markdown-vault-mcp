@@ -301,7 +301,7 @@ The result also reads the edit back, so the caller need not `read` the note agai
 | `diff_truncated` | `{"shown": n, "total": n, "reason": "lines"}` (counts in diff lines), only when the diff ran past 120 lines or 16 KB and was cut at a whole line; `reason` is `"lines"` or `"bytes"`, the bound that cut it. Read the note for the rest |
 
 !!! tip "Usage pattern"
-    Always call `read` first to get the exact current text and line numbers. For small edits, use `old_text` (exact match). For large block replacements, use `line_start`/`line_end` with the line numbers shown by `read`. Frontmatter can be edited — `old_text` may span the YAML block.
+    Always call `read` first to get the exact current text. For small edits, use `old_text` (exact match). For large block replacements, use `line_start`/`line_end` (1-based, counted over the whole file, frontmatter included; `read` does not number the lines). Frontmatter can be edited — `old_text` may span the YAML block.
 
 !!! info "Normalized matching"
     When exact match fails, the tool automatically tries a normalized comparison: Unicode NFC, dash normalization (en-dash/em-dash → hyphen), smart quote normalization, whitespace collapsing. If a unique match is found, it proceeds and returns `match_type: "normalized"`.

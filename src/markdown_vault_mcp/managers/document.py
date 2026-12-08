@@ -1304,9 +1304,14 @@ class DocumentManager:
         if old_text is not None:
             scope = "\n".join(lines[start_idx:end_idx])
             context_desc = f"lines {line_start}-{line_end} of {path}"
-            new_scope, match_type = self._match_and_replace(
-                scope, old_text, new_text, path, context_desc=context_desc
-            )
+            try:
+                new_scope, match_type = self._match_and_replace(
+                    scope, old_text, new_text, path, context_desc=context_desc
+                )
+            except EditConflictError as exc:
+                if exc.closest_match_line is not None:
+                    exc.closest_match_line += start_idx  # the file's line, not the range's
+                raise
             lines[start_idx:end_idx] = new_scope.split("\n")
         else:
             match_type = "exact"

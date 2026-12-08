@@ -1065,8 +1065,13 @@ carries optional diagnostic fields: `closest_match_line`, `first_diff_char`,
 locate the *first line that genuinely diverges* from the file — the
 diagnostic anchors on the first line, then walks subsequent lines so a
 later-line mismatch is reported rather than a perfectly-matching first line.
-The fields are omitted (left `None`) when no divergence can be localized:
-no file line is similar enough to anchor on, or every line of `old_text`
+When no whole line is similar enough (a short `old_text` inside a paragraph
+kept on one line), `old_text` is looked for inside the lines, by its words: the
+place where at least 0.6 of it stands in order. A fifth field, `file_text`, is
+the file's own text at the place found, at most 300 characters, returned
+unescaped at the end of the `edit` tool's error so it can be copied. Line numbers
+count the whole file, in a line-range edit too. The fields are omitted (left
+`None`) when nothing in the file is similar enough, or every line of `old_text`
 matches the file region.
 
 **`delete()` behavior**: removes the file from disk, deletes FTS and embedding

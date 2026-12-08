@@ -21,6 +21,7 @@ class EditConflictError(MarkdownMCPError):
         first_diff_char: Character offset of the divergence within that line.
         expected_snippet: The divergent ``old_text`` line (truncated).
         found_snippet: The corresponding file line (truncated, empty past EOF).
+        file_text: The file's own text there, unchanged, at most 300 characters.
     """
 
     def __init__(
@@ -31,12 +32,14 @@ class EditConflictError(MarkdownMCPError):
         first_diff_char: int | None = None,
         expected_snippet: str | None = None,
         found_snippet: str | None = None,
+        file_text: str | None = None,
     ) -> None:
         super().__init__(message)
         self.closest_match_line = closest_match_line
         self.first_diff_char = first_diff_char
         self.expected_snippet = expected_snippet
         self.found_snippet = found_snippet
+        self.file_text = file_text
 
 
 class DocumentExistsError(MarkdownMCPError):

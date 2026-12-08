@@ -705,6 +705,49 @@ class TestEditTool:
         assert result.isError is True
         error_text = cast("mcp_types.TextContent", result.content[0]).text
         assert "closest_match_line" in error_text
+        # The file's own text, unescaped, so it can be copied as it stands.
+        assert error_text.endswith("\nthe quick brown fox")
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_edit_miss_text_is_not_escaped(self) -> None:
+        """Quotes in the returned text carry no backslashes (a copied one would be refused)."""
+        server = make_server()
+        body = "filler words go here " * 200 + 'he said "it\'s the place" and left for good today'
+        async with Client(server) as client:
+            await client.call_tool("write", {"path": "q.md", "content": body})
+            result = await client.call_tool_mcp(
+                "edit",
+                {"path": "q.md", "old_text": 'he said "it\'s the spot" and left for good today', "new_text": "x"},
+            )
+        error_text = cast("mcp_types.TextContent", result.content[0]).text
+        assert error_text.endswith('\nhe said "it\'s the place" and left for good today')
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_edit_miss_through_an_outside_link_returns_no_text(
+        self, vault_path: Path, tmp_path_factory: pytest.TempPathFactory
+    ) -> None:
+        """A note read refuses is refused by edit too, before any of its text is looked at."""
+        outside = tmp_path_factory.mktemp("outside") / "secret.md"
+        outside.write_text("the hidden words are kept outside\n", encoding="utf-8")
+        (vault_path / "link.md").symlink_to(outside)
+        server = make_server()
+        async with Client(server) as client:
+            read = await client.call_tool_mcp("read", {"path": "link.md"})
+            edit = await client.call_tool_mcp(
+                "edit", {"path": "link.md", "old_text": "the hidden wards are kept outside", "new_text": "x"}
+            )
+        assert read.isError and edit.isError
+        assert "hidden words" not in cast("mcp_types.TextContent", edit.content[0]).text
+
+    @pytest.mark.usefixtures("_mcp_env_writable")
+    async def test_edit_description_says_read_shows_no_line_numbers(self) -> None:
+        server = make_server()
+        async with Client(server) as client:
+            tool = next(t for t in await client.list_tools() if t.name == "edit")
+        text = " ".join((tool.description or "").split())
+        assert "matching 'read' output" not in text
+        assert "current text and line numbers" not in text
+        assert "'read' does not number them" in text
 
 
 class TestDeleteTool:

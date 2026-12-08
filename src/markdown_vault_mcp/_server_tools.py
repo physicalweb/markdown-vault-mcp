@@ -1577,8 +1577,10 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         - **Exact match** (old_text only): pass a portion of the file as
           old_text — must appear exactly once. Frontmatter can be edited.
         - **Line-range** (line_start + line_end, no old_text): replace the
-          specified lines with new_text. Lines are 1-based (matching
-          'read' output). Recommended: pass if_match for safety.
+          specified lines with new_text. Lines are 1-based, counted over
+          the whole file, frontmatter included; 'read' does not number
+          them, so count them in a read of the whole note (a section read
+          starts elsewhere). Recommended: pass if_match for safety.
         - **Scoped match** (old_text + line_start/line_end): search for
           old_text within the line range only — useful when old_text
           appears multiple times in the file.
@@ -1588,7 +1590,10 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         If a unique normalized match is found, it is used and
         match_type='normalized' is returned.
 
-        Always call 'read' first to get the current text and line numbers.
+        If nothing matches, the refusal gives the line and the file's own
+        text nearest to old_text (up to 300 characters) when it finds one.
+
+        Always call 'read' first to get the current text.
         The search index is updated immediately; do not call 'reindex'.
 
         The result reads the edit back, so you need not read the note again:
@@ -1670,6 +1675,12 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 parts.append(f"expected: {exc.expected_snippet!r}")
             if exc.found_snippet is not None:
                 parts.append(f"found: {exc.found_snippet!r}")
+            if exc.file_text:
+                # Last and unescaped, so it can be copied as it stands.
+                parts.append(
+                    "the file's own text nearest to old_text (check that it covers all you "
+                    f"mean to replace):\n{exc.file_text}"
+                )
             raise ToolError("\n".join(parts)) from exc
 
     @mcp.tool(
