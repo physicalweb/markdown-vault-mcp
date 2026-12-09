@@ -13,7 +13,8 @@ import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
-from typing import TYPE_CHECKING
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 
 from fastmcp_pvl_core import (
     configure_logging_from_env,
@@ -26,10 +27,76 @@ from markdown_vault_mcp.config import _ENV_PREFIX, load_config
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import AsyncIterator
 
 logger = logging.getLogger(__name__)
 
 _PROG = "markdown-vault-mcp"
+
+
+# A stateful MCP session the client never closes (no DELETE: the client was
+# killed, or simply dropped the connection) is otherwise held for the life of
+# the process, about 0.14 MB each (AGO-1141).  The SDK reaps idle sessions
+# from mcp 1.27 on, but FastMCP 3.2 builds the session manager without the
+# setting, so it is set here.  30 min is the SDK 2.x default.
+_DEFAULT_SESSION_IDLE_TIMEOUT_S = 1800.0
+
+
+def _session_idle_timeout_s() -> float | None:
+    """``SESSION_IDLE_TIMEOUT_S`` from the environment; ``0`` turns reaping off."""
+    raw = os.environ.get(f"{_ENV_PREFIX}_SESSION_IDLE_TIMEOUT_S", "").strip()
+    if not raw:
+        return _DEFAULT_SESSION_IDLE_TIMEOUT_S
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning(
+            "invalid %s_SESSION_IDLE_TIMEOUT_S=%r, using %s",
+            _ENV_PREFIX,
+            raw,
+            _DEFAULT_SESSION_IDLE_TIMEOUT_S,
+        )
+        return _DEFAULT_SESSION_IDLE_TIMEOUT_S
+    return value if value > 0 else None
+
+
+def apply_session_idle_timeout(app: Any, seconds: float | None) -> None:
+    """Make the app's MCP session manager close sessions idle for ``seconds``.
+
+    FastMCP creates the session manager inside the app's lifespan, so the
+    lifespan is wrapped and the setting applied once it exists, before the
+    first request is served.  Raises at startup if the manager is not found,
+    rather than serving without the limit.
+    """
+    if seconds is None:
+        logger.info("session idle timeout: off")
+        return
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(starlette_app: Any) -> AsyncIterator[Any]:
+        async with inner(starlette_app) as state:
+            managers = []
+            for route in starlette_app.routes:
+                endpoint = getattr(route, "endpoint", None)
+                # With auth, FastMCP wraps the MCP endpoint in RequireAuthMiddleware.
+                endpoint = getattr(endpoint, "app", endpoint)
+                manager = getattr(endpoint, "session_manager", None)
+                if manager is not None:
+                    managers.append(manager)
+            if not managers or not all(
+                hasattr(m, "session_idle_timeout") for m in managers
+            ):
+                raise RuntimeError(
+                    "session idle timeout: no MCP session manager that supports "
+                    "it (needs mcp>=1.27)"
+                )
+            for manager in managers:
+                manager.session_idle_timeout = seconds
+            logger.info("session idle timeout: %ss", seconds)
+            yield state
+
+    app.router.lifespan_context = lifespan
 
 
 def _build_collection(args: argparse.Namespace) -> Collection:
@@ -113,6 +180,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
             transport="http",
             event_store=event_store,
         )
+        apply_session_idle_timeout(app, _session_idle_timeout_s())
         uvicorn.run(
             app,
             host=args.host,

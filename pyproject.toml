@@ -40,10 +40,10 @@ dependencies = [
 
 [project.optional-dependencies]
 # PROJECT-EXTRAS-START — add domain-specific optional-dependency groups below; kept across copier update
-mcp = ["fastmcp>=3.0,<4"]
+mcp = ["fastmcp>=3.0,<4", "mcp>=1.27.2,<2"]
 embeddings-api = ["httpx>=0.25", "numpy>=1.20"]
 embeddings = ["fastembed>=0.3", "numpy>=1.20"]
-all = ["fastmcp>=3.0,<4", "httpx>=0.25", "fastembed>=0.3", "numpy>=1.20"]
+all = ["fastmcp>=3.0,<4", "mcp>=1.27.2,<2", "httpx>=0.25", "fastembed>=0.3", "numpy>=1.20"]
 # Pulls debugpy transitively via fastmcp-pvl-core's [debug] extra.  The
 # version range is inherited from the [project] dependency on
 # fastmcp-pvl-core above; pip resolves a single, consistent version.
