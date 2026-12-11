@@ -26,7 +26,9 @@ def vault(tmp_path: Path) -> Path:
     """
     outside = tmp_path / "vault-private"
     outside.mkdir()
-    (outside / "secret.md").write_text("# Secret\n\nxylophone\n\n## Part\n\nxylophone\n")
+    (outside / "secret.md").write_text(
+        "# Secret\n\nxylophone\n\n## Part\n\nxylophone\n"
+    )
     (outside / "secret.png").write_bytes(b"png")
     root = tmp_path / "vault"
     (root / "real").mkdir(parents=True)

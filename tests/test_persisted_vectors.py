@@ -435,7 +435,6 @@ class TestGuardDuringABuild:
         assert col._vectors.count == 6
         col.close()
 
-
     def test_a_plain_build_after_a_refused_forced_one_keeps_the_good_file(
         self, vault: Path, snapshot: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
