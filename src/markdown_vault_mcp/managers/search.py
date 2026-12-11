@@ -38,7 +38,11 @@ from markdown_vault_mcp.utils import (
     missing_path_hint,
     validate_path,
 )
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
+from markdown_vault_mcp.utils.fs import (
+    GLOB_SYMLINK_KWARGS,
+    is_inside_vault,
+    is_vault_file,
+)
 
 if TYPE_CHECKING:
     import builtins
@@ -302,7 +306,8 @@ class SearchManager:
     Args:
         fts: The FTS index to query.
         source_dir: Absolute path to the vault root directory.
-        embeddings_path: Base path for ``.npy`` / ``.json`` sidecar files.
+        embeddings_path: Configured embeddings path (see
+            :func:`~markdown_vault_mcp.vector_index.snapshot_path`).
             ``None`` disables semantic search.
         embedding_provider: Provider used to generate embeddings.
         indexed_frontmatter_fields: Frontmatter keys promoted to
@@ -411,6 +416,7 @@ class SearchManager:
         from markdown_vault_mcp.vector_index import (
             VectorIndex,
             VectorIndexCompatibilityError,
+            snapshot_exists,
         )
 
         if self._embeddings_path is None or self._embedding_provider is None:
@@ -418,8 +424,7 @@ class SearchManager:
                 "_require_vectors() must be called before _load_vectors()"
             )
 
-        npy_path = Path(str(self._embeddings_path) + ".npy")
-        if npy_path.exists():
+        if snapshot_exists(self._embeddings_path):
             try:
                 self._vectors = VectorIndex.load(
                     self._embeddings_path, self._embedding_provider
@@ -437,6 +442,20 @@ class SearchManager:
             logger.info("No vector index on disk; created empty VectorIndex")
 
         return self._vectors
+
+    def _inside_hits(
+        self, hits: builtins.list[dict[str, Any]]
+    ) -> builtins.list[dict[str, Any]]:
+        """Drop vector hits whose file is outside the vault, gone or excluded (AGO-1098).
+
+        A vector index saved before links were confined can still hold them.
+        """
+        inside = {
+            path: is_vault_file(self._source_dir / path, self._source_dir)
+            and not self._is_path_excluded(path)
+            for path in {hit["path"] for hit in hits}
+        }
+        return [hit for hit in hits if inside[hit["path"]]]
 
     def _get_frontmatter(self, path: str) -> dict[str, Any]:
         """Return the frontmatter dict for a document from the FTS index.
@@ -747,7 +766,7 @@ class SearchManager:
         self._flush_embeddings()
         vectors = self._load_vectors()
         candidate_limit = max(limit * (chunks_per_file + 4), 50)
-        raw = vectors.search(query, limit=candidate_limit)
+        raw = self._inside_hits(vectors.search(query, limit=candidate_limit))
 
         filtered: list[dict[str, Any]] = []
         for r in raw:
@@ -834,7 +853,7 @@ class SearchManager:
         )
 
         vectors = self._load_vectors()
-        vec_raw = vectors.search(query, limit=candidate_limit)
+        vec_raw = self._inside_hits(vectors.search(query, limit=candidate_limit))
         vec_filtered: list[dict[str, Any]] = []
         for r in vec_raw:
             if folder is not None:
@@ -1046,6 +1065,8 @@ class SearchManager:
         for abs_path in self._source_dir.rglob("*", **GLOB_SYMLINK_KWARGS):
             if not abs_path.is_file():
                 continue
+            if not is_inside_vault(abs_path, self._source_dir):
+                continue
             if abs_path.suffix.lower() == ".md":
                 continue
             suffix = abs_path.suffix.lstrip(".").lower()
@@ -1194,7 +1215,9 @@ class SearchManager:
             chunks_per_file if chunks_per_file is not None else self._chunks_per_file
         )
         candidate_limit = max(limit * (eff_cpf + 4), 50)
-        raw_results = self._vectors.search_by_path(path, limit=candidate_limit)
+        raw_results = self._inside_hits(
+            self._vectors.search_by_path(path, limit=candidate_limit)
+        )
 
         chunk_counts = self._fts.get_chunk_counts({r["path"] for r in raw_results})
         rows: list[_SemanticRow] = [

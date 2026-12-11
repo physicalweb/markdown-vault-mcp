@@ -13,7 +13,7 @@ import yaml
 
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.types import Chunk, LinkInfo, ParsedNote
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS
+from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_inside_vault
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -747,7 +747,12 @@ def parse_note(
     Raises:
         UnicodeDecodeError: If the file cannot be decoded as UTF-8. Callers
             such as :func:`scan_directory` catch this and skip the file.
+        PermissionError: If the file's real path is outside *source_dir*
+            (a link that leaves the vault, AGO-1098). Nothing is read.
     """
+    if not is_inside_vault(path, source_dir):
+        raise PermissionError(f"{path} links to a file outside the vault")
+
     if chunk_strategy is None:
         chunk_strategy = HeadingChunker()
 
@@ -844,6 +849,11 @@ def scan_directory(
         rel_posix = rel.as_posix()
         if any(fnmatch.fnmatch(rel_posix, pat) for pat in exclude_patterns):
             logger.debug("Excluding %s (matched exclude pattern)", rel)
+            continue
+
+        # parse_note refuses it too; here the skip is logged as what it is.
+        if not is_inside_vault(abs_path, source_dir):
+            logger.warning("Skipping %s: it links to a file outside the vault", rel)
             continue
 
         # Parse the file; skip on decode / I/O / YAML errors.

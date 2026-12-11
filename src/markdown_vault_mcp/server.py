@@ -227,6 +227,7 @@ def make_server(transport: str = "stdio") -> FastMCP:
         mcp,
         templates_folder=config.templates_folder,
         prompts_folder=config.prompts_folder,
+        source_dir=config.source_dir,
     )
 
     # ``register_server_info_tool`` is intentionally read-only and stays

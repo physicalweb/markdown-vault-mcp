@@ -44,6 +44,7 @@ from markdown_vault_mcp.utils import (
     missing_path_hint,
     validate_path,
 )
+from markdown_vault_mcp.utils.fs import is_inside_vault
 from markdown_vault_mcp.utils.links import (
     apply_link_replacement as _apply_link_replacement,
 )
@@ -599,7 +600,8 @@ class DocumentManager:
             note_section as ns,  # note_section imports this module
         )
 
-        doc_row = self._fts.get_note(path)
+        # The index and the file below are read by *path*, so check where it leads (AGO-1098).
+        doc_row = self._fts.get_note(path) if is_inside_vault(self._source_dir / path, self._source_dir) else None
         if doc_row is None:
             # Say WHICH absence (AGO-189 defect 4): "not indexed or does not exist" read the same for a
             # wrong path as for a missing document, and so corroborated a false absence.
@@ -1674,6 +1676,8 @@ class DocumentManager:
                 self._fts.delete_by_path(old_md)
                 self._on_vector_dirty(old_md)
                 if self._is_path_excluded(new_md):
+                    continue
+                if not is_inside_vault(self._source_dir / new_md, self._source_dir):
                     continue
                 note = parse_note(
                     self._source_dir / new_md, self._source_dir, self._chunk_strategy

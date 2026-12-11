@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.resources
 import keyword
 import logging
+import os
 import re
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -19,6 +20,7 @@ import frontmatter
 from fastmcp import FastMCP
 
 from ._icons import _TOOL_ICONS
+from .utils.fs import is_inside_vault
 
 _BUILTIN_PROMPTS_DIR = importlib.resources.files("markdown_vault_mcp").joinpath(
     "static/prompts"
@@ -35,7 +37,9 @@ _VALID_IDENT = re.compile(r"^[a-zA-Z_]\w*$")
 _RESERVED_EXEC_NAMES = frozenset({"tmpl", "_Template"})
 
 
-def _load_user_prompt_defs(prompts_folder: str | None) -> dict[str, dict[str, Any]]:
+def _load_user_prompt_defs(
+    prompts_folder: str | None, source_dir: Path | None = None
+) -> dict[str, dict[str, Any]]:
     """Scan *prompts_folder* and return a dict of prompt definitions.
 
     Args:
@@ -61,7 +65,19 @@ def _load_user_prompt_defs(prompts_folder: str | None) -> dict[str, dict[str, An
         return {}
 
     defs: dict[str, dict[str, Any]] = {}
+    # A prompts folder in the vault is vault content: a file or folder there
+    # that links outside the vault is not served (AGO-1098).  A folder the
+    # operator placed elsewhere is theirs to choose.
+    # The folder or any parent resolving inside the vault puts it there, however
+    # the vault root is spelled (a symlinked SOURCE_DIR and its real path).
+    lexical = Path(os.path.abspath(folder))  # noqa: PTH100 - drops '..', keeps links
+    in_vault = source_dir is not None and any(
+        is_inside_vault(p, source_dir) for p in (lexical, *lexical.parents)
+    )
     for md_file in sorted(folder.glob("*.md")):
+        if in_vault and source_dir and not is_inside_vault(md_file, source_dir):
+            logger.warning("Skipping prompt %s: it links outside the vault", md_file)
+            continue
         name = md_file.stem
         try:
             post = frontmatter.loads(md_file.read_text(encoding="utf-8"))
@@ -297,6 +313,7 @@ def register_prompts(
     mcp: FastMCP,
     templates_folder: str | None,
     prompts_folder: str | None = None,
+    source_dir: Path | None = None,
 ) -> None:
     """Register all built-in MCP prompts on *mcp*, with user-defined overrides.
 
@@ -313,9 +330,11 @@ def register_prompts(
             re-reading environment variables.
         prompts_folder: Path to a directory of user-defined ``.md`` prompt
             files.  ``None`` disables user-defined prompt loading.
+        source_dir: The vault root.  A prompts folder inside it is confined
+            to the vault.
     """
     # --- Pass 1: collect user-defined prompt names (for override semantics) ---
-    user_prompt_defs = _load_user_prompt_defs(prompts_folder)
+    user_prompt_defs = _load_user_prompt_defs(prompts_folder, source_dir)
     if user_prompt_defs:
         logger.info(
             "User-defined prompts found in %r: %s",

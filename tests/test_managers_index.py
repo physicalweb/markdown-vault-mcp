@@ -561,3 +561,467 @@ def test_start_line_propagated_to_vector_metadata(tmp_path):
         f"fixture should produce multiple chunks; got starts={starts}.  "
         "If HeadingChunker.short_doc_lines changed, pad the fixture."
     )
+
+
+# ---------------------------------------------------------------------------
+# Restart reconcile: a persisted snapshot is a cache keyed by content
+# (AGO-1046 step 2)
+# ---------------------------------------------------------------------------
+
+
+def _counting_provider():
+    """A MockEmbeddingProvider that records every text it embeds."""
+    from tests.conftest import MockEmbeddingProvider
+
+    class _Counting(MockEmbeddingProvider):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embedded: list[str] = []
+
+        def embed(self, texts):
+            self.embedded.extend(texts)
+            return super().embed(texts)
+
+    return _Counting()
+
+
+def _start(vault: Path, root: Path, name: str, provider, **overrides):
+    """One task start: a fresh FTS, tracker and vector holder on a shared path.
+
+    The embeddings path is shared across starts (the persisted volume);
+    everything else is per start (the fresh clone and in-memory index).
+    """
+    state = root / f"start-{name}"
+    state.mkdir()
+    mgr, fts, holder = _make_index_mgr(
+        vault,
+        state,
+        embeddings_path=root / "vectors" / "embeddings",
+        embedding_provider=provider,
+        **overrides,
+    )
+    mgr.build_index()
+    return mgr, fts, holder
+
+
+def _rows(holder: dict) -> list[tuple[dict, object]]:
+    vi = holder["vectors"]
+    return list(zip(vi._metadata, vi._embeddings, strict=True))
+
+
+def _chunk_texts(vault: Path, rel: str) -> list[str]:
+    from markdown_vault_mcp.scanner import parse_note
+
+    return [c.content for c in parse_note(vault / rel, vault, HeadingChunker()).chunks]
+
+
+class TestRestartReconcile:
+    @pytest.fixture()
+    def root(self, tmp_path: Path) -> Path:
+        pytest.importorskip("numpy")
+        (tmp_path / "vectors").mkdir()
+        return tmp_path
+
+    def test_restart_reembeds_only_changed_chunks_and_drops_deleted(
+        self, index_vault: Path, root: Path, caplog: pytest.LogCaptureFixture
+    ):
+        """D2: the restart embeds the edited file's new chunks, nothing else."""
+        import logging
+
+        import numpy as np
+
+        mgr1, _, first = _start(index_vault, root, "1", _counting_provider())
+        mgr1.build_embeddings()
+        before = {(m["path"], m["content"]): v for m, v in _rows(first)}
+        old_alpha = [m for m in first["vectors"]._metadata if m["path"] == "alpha.md"]
+        beta_rows = [m for m in first["vectors"]._metadata if m["path"] == "beta.md"]
+        assert old_alpha and beta_rows
+
+        (index_vault / "alpha.md").write_text(
+            "---\ntitle: Alpha\n---\n# Alpha\n\nA rewritten body.\n", encoding="utf-8"
+        )
+        (index_vault / "beta.md").unlink()
+
+        provider = _counting_provider()
+        mgr, _fts, second = _start(index_vault, root, "2", provider)
+        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.managers.index"):
+            mgr.build_embeddings()
+
+        new_alpha = _chunk_texts(index_vault, "alpha.md")
+        assert sorted(provider.embedded) == sorted(new_alpha)
+        rows = _rows(second)
+        assert not [m for m, _v in rows if m["path"] == "beta.md"]
+        assert sorted(m["content"] for m, _v in rows if m["path"] == "alpha.md") == (
+            sorted(new_alpha)
+        )
+        unchanged = [(m, v) for m, v in rows if m["path"] != "alpha.md"]
+        assert unchanged
+        for m, v in unchanged:
+            assert np.array_equal(v, before[(m["path"], m["content"])])
+        reused = len(unchanged)
+        dropped = len(old_alpha) + len(beta_rows)
+        assert (
+            f"build_embeddings: reconcile reused {reused}, embedded {len(new_alpha)}, "
+            f"dropped {dropped}"
+        ) in caplog.text
+
+        # The reconciled index is what the file now holds.
+        mgr3, _f3, third = _start(index_vault, root, "3", _counting_provider())
+        mgr3._load_vectors()
+        assert third["vectors"].count == len(rows)
+
+    def test_reconcile_reuses_vector_but_takes_current_path_and_heading(
+        self, index_vault: Path, root: Path
+    ):
+        """D2b: a moved file reuses its vectors under its new path and folder."""
+        mgr1, _, first = _start(index_vault, root, "1", _counting_provider())
+        mgr1.build_embeddings()
+
+        moved = index_vault / "moved"
+        moved.mkdir()
+        (index_vault / "notes" / "gamma.md").rename(moved / "gamma.md")
+
+        provider = _counting_provider()
+        mgr, _fts, second = _start(index_vault, root, "2", provider)
+        mgr.build_embeddings()
+
+        assert provider.embedded == []
+        paths = {m["path"] for m in second["vectors"]._metadata}
+        assert "notes/gamma.md" not in paths
+        gamma = [
+            m for m in second["vectors"]._metadata if m["path"] == "moved/gamma.md"
+        ]
+        assert gamma
+        assert all(m["folder"] == "moved" for m in gamma)
+        assert second["vectors"].count == first["vectors"].count
+
+    def test_reconcile_reuses_one_vector_for_identical_chunks_in_two_files(
+        self, index_vault: Path, root: Path
+    ):
+        """D2c: two files with the same chunk keep both rows, from one hash."""
+        import hashlib
+
+        body = "---\ntitle: Twin\n---\n# Twin\n\nThe same words in two places.\n"
+        (index_vault / "twin1.md").write_text(body, encoding="utf-8")
+        (index_vault / "twin2.md").write_text(body, encoding="utf-8")
+
+        mgr1, _, _first = _start(index_vault, root, "1", _counting_provider())
+        mgr1.build_embeddings()
+
+        provider = _counting_provider()
+        mgr, _fts, second = _start(index_vault, root, "2", provider)
+        mgr.build_embeddings()
+
+        assert provider.embedded == []
+        twins = [m for m in second["vectors"]._metadata if m["path"].startswith("twin")]
+        assert {m["path"] for m in twins} == {"twin1.md", "twin2.md"}
+        hashes = {hashlib.sha256(m["content"].encode()).hexdigest() for m in twins}
+        assert len(hashes) == len(twins) // 2
+
+    def test_reconcile_without_snapshot_embeds_every_chunk(
+        self, index_vault: Path, root: Path
+    ):
+        """Control: with no snapshot every current chunk is embedded once."""
+        provider = _counting_provider()
+        mgr, fts, holder = _start(index_vault, root, "1", provider)
+        mgr.build_embeddings()
+
+        expected = [
+            t
+            for row in fts.list_notes()
+            for t in _chunk_texts(index_vault, row["path"])
+        ]
+        assert sorted(provider.embedded) == sorted(expected)
+        assert holder["vectors"].count == len(expected)
+
+
+# ---------------------------------------------------------------------------
+# Checkpoints and the debounced snapshot (AGO-1046 step 3)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def save_count(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count every VectorIndex.save (a write of the snapshot file)."""
+    pytest.importorskip("numpy")
+    from markdown_vault_mcp.vector_index import VectorIndex
+
+    calls = [0]
+    real_save = VectorIndex.save
+
+    def counting_save(self, path):
+        calls[0] += 1
+        return real_save(self, path)
+
+    monkeypatch.setattr(VectorIndex, "save", counting_save)
+    return calls
+
+
+def _edit(vault: Path, n: int) -> None:
+    (vault / "alpha.md").write_text(
+        f"---\ntitle: Alpha\n---\n# Alpha\n\nRevision {n}.\n", encoding="utf-8"
+    )
+
+
+def _saved_contents(base: Path) -> set[str]:
+    from markdown_vault_mcp.vector_index import VectorIndex
+    from tests.conftest import MockEmbeddingProvider
+
+    return {
+        m["content"] for m in VectorIndex.load(base, MockEmbeddingProvider())._metadata
+    }
+
+
+class TestSnapshotCheckpointsAndDebounce:
+    def test_build_failing_at_batch_k_keeps_checkpointed_batches(self, tmp_path: Path):
+        """D4: a build that dies at batch k keeps every checkpointed batch."""
+        pytest.importorskip("numpy")
+        from markdown_vault_mcp.vector_index import VectorIndex, snapshot_path
+        from tests.conftest import MockEmbeddingProvider
+
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        for i in range(30):
+            (vault / f"n{i:02d}.md").write_text(
+                f"---\ntitle: N{i}\n---\n# N{i}\n\nBody {i}.\n", encoding="utf-8"
+            )
+        (tmp_path / "vectors").mkdir()
+        k = 5  # batches that succeed before the provider fails
+
+        class _DiesAtBatchK(MockEmbeddingProvider):
+            calls = 0
+
+            def embed(self, texts):
+                type(self).calls += 1
+                if type(self).calls > k:
+                    raise RuntimeError("insufficient_quota")
+                return super().embed(texts)
+
+        batch = MockEmbeddingProvider().recommended_batch_size
+        mgr, _fts, _ = _start(
+            vault, tmp_path, "1", _DiesAtBatchK(), checkpoint_every_chunks=2 * batch
+        )
+        with pytest.raises(RuntimeError, match="insufficient_quota"):
+            mgr.build_embeddings()
+
+        base = tmp_path / "vectors" / "embeddings"
+        assert snapshot_path(base).exists()
+        saved = VectorIndex.load(base, MockEmbeddingProvider()).count
+        assert saved >= 2 * (k // 2) * batch
+
+        provider = _counting_provider()
+        mgr2, fts2, holder = _start(vault, tmp_path, "2", provider)
+        mgr2.build_embeddings()
+        total = sum(len(_chunk_texts(vault, r["path"])) for r in fts2.list_notes())
+        assert len(provider.embedded) == total - saved
+        assert holder["vectors"].count == total
+
+    def test_snapshot_writes_are_debounced_by_save_interval(
+        self, index_vault: Path, tmp_path: Path, save_count: list[int]
+    ):
+        """D5: within the interval, in-task changes only mark the snapshot pending."""
+        from markdown_vault_mcp.vector_index import VectorIndex
+        from tests.conftest import MockEmbeddingProvider
+
+        now = [1000.0]
+        base = tmp_path / "embeddings"
+        provider = MockEmbeddingProvider()
+        mgr, _fts, holder = _make_index_mgr(
+            index_vault,
+            tmp_path,
+            embeddings_path=base,
+            embedding_provider=provider,
+            save_interval_s=3600,
+            clock=lambda: now[0],
+        )
+        mgr.build_index()
+        holder["vectors"] = VectorIndex(provider)
+
+        for n in range(10):
+            _edit(index_vault, n)
+            mgr.reindex()
+            now[0] += 60
+        assert save_count[0] == 1
+
+        # The deferred flush is a save site too.
+        mgr.mark_dirty("beta.md")
+        mgr.flush_dirty_embeddings()
+        assert save_count[0] == 1
+
+        now[0] += 3600
+        _edit(index_vault, 10)
+        mgr.reindex()
+        assert save_count[0] == 2
+        assert "# Alpha\n\nRevision 10." in _saved_contents(base)
+
+        _edit(index_vault, 11)
+        mgr.reindex()
+        assert save_count[0] == 2
+        mgr.persist_pending()
+        assert save_count[0] == 3
+        assert "# Alpha\n\nRevision 11." in _saved_contents(base)
+        mgr.persist_pending()  # nothing pending: no write
+        assert save_count[0] == 3
+
+    def test_save_interval_zero_saves_on_every_change(
+        self, index_vault: Path, tmp_path: Path, save_count: list[int]
+    ):
+        """D5b: the default keeps upstream's save-every-time."""
+        from markdown_vault_mcp.vector_index import VectorIndex
+        from tests.conftest import MockEmbeddingProvider
+
+        provider = MockEmbeddingProvider()
+        mgr, _fts, holder = _make_index_mgr(
+            index_vault,
+            tmp_path,
+            embeddings_path=tmp_path / "embeddings",
+            embedding_provider=provider,
+        )
+        mgr.build_index()
+        holder["vectors"] = VectorIndex(provider)
+
+        for n in range(3):
+            _edit(index_vault, n)
+            mgr.reindex()
+        assert save_count[0] == 3
+
+    def test_collection_close_writes_a_pending_snapshot(self, tmp_path: Path):
+        """close() persists what the debounce held back."""
+        pytest.importorskip("numpy")
+        from markdown_vault_mcp.collection import Collection
+        from tests.conftest import MockEmbeddingProvider
+
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        (vault / "alpha.md").write_text("# Alpha\n\nFirst.\n", encoding="utf-8")
+        base = tmp_path / "embeddings"
+        col = Collection(
+            source_dir=vault,
+            embeddings_path=base,
+            embedding_provider=MockEmbeddingProvider(),
+            embeddings_save_interval_s=3600,
+        )
+        col.build_index()
+        col.build_embeddings()  # the end of a build always writes
+        assert "# Alpha\n\nFirst." in _saved_contents(base)
+
+        _edit(vault, 1)
+        col.reindex()
+        assert "# Alpha\n\nRevision 1." not in _saved_contents(base)
+
+        col.close()
+        assert "# Alpha\n\nRevision 1." in _saved_contents(base)
+
+
+# ---------------------------------------------------------------------------
+# Review fixes (AGO-1046 non-author review)
+# ---------------------------------------------------------------------------
+
+
+class TestReconcileUnderConcurrentWrites:
+    """A runtime build_embeddings (the MCP tool) races the pull thread."""
+
+    @staticmethod
+    def _assert_every_row_is_its_chunks_vector(vi) -> None:
+        import numpy as np
+
+        from tests.conftest import MockEmbeddingProvider
+
+        assert vi._embeddings.shape[0] == len(vi._metadata)
+        mock = MockEmbeddingProvider()
+        for row, m in enumerate(vi._metadata):
+            want = np.array(mock.embed([m["content"]])[0], dtype=np.float32)
+            want /= np.linalg.norm(want)
+            assert np.allclose(vi._embeddings[row], want, atol=1e-6), (
+                f"row {row} ({m['path']}) carries another chunk's vector"
+            )
+
+    @pytest.mark.parametrize("mutation", ["delete", "modify"])
+    def test_runtime_reconcile_racing_a_reindex_never_mismatches_rows(
+        self,
+        index_vault: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mutation: str,
+    ):
+        """A writer thread mutating the live index mid-reconcile waits for it."""
+        pytest.importorskip("numpy")
+        import markdown_vault_mcp.managers.index as im
+
+        (tmp_path / "vectors").mkdir()
+        mgr, _fts, holder = _start(index_vault, tmp_path, "1", _counting_provider())
+        mgr.build_embeddings()
+
+        def writer() -> None:
+            # What reindex / flush do: take the lock, read the live index,
+            # delete a path's rows (and append its new ones).
+            with mgr._write_lock:
+                live = holder["vectors"]
+                old = [m for m in live._metadata if m["path"] == "alpha.md"]
+                live.delete_by_path("alpha.md")
+                if mutation == "modify":
+                    new = [dict(m, content=m["content"] + " edited") for m in old]
+                    live.add([m["content"] for m in new], new)
+
+        real_hash = im._content_hash
+        threads: list[threading.Thread] = []
+
+        def racing_hash(text: str) -> str:
+            if not threads:
+                threads.append(threading.Thread(target=writer))
+                threads[0].start()
+                # Runs now unless the reconcile holds the lock.
+                threads[0].join(timeout=0.5)
+            return real_hash(text)
+
+        monkeypatch.setattr(im, "_content_hash", racing_hash)
+        mgr.build_embeddings()
+        threads[0].join(timeout=5)  # the writer lands after the swap
+        assert not threads[0].is_alive()
+        self._assert_every_row_is_its_chunks_vector(holder["vectors"])
+
+    def test_build_returns_the_number_newly_embedded(
+        self, index_vault: Path, tmp_path: Path
+    ):
+        """The tool reports chunks_embedded: a no-change restart embeds 0."""
+        pytest.importorskip("numpy")
+        (tmp_path / "vectors").mkdir()
+        mgr1, _f, first = _start(index_vault, tmp_path, "1", _counting_provider())
+        assert mgr1.build_embeddings() == first["vectors"].count > 0
+        mgr2, _f2, _h = _start(index_vault, tmp_path, "2", _counting_provider())
+        assert mgr2.build_embeddings() == 0
+
+    def test_checkpoint_every_zero_disables_checkpoints(
+        self, tmp_path: Path, save_count: list[int]
+    ):
+        """checkpoint_every_chunks=0 keeps upstream's one save at the end."""
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        for i in range(20):
+            (vault / f"n{i:02d}.md").write_text(f"# N{i}\n\nBody {i}.\n")
+        (tmp_path / "vectors").mkdir()
+        mgr, _fts, _ = _start(
+            vault, tmp_path, "1", _counting_provider(), checkpoint_every_chunks=0
+        )
+        mgr.build_embeddings()
+        assert save_count[0] == 1
+
+    def test_startup_sweeps_stale_temp_files(self, index_vault: Path, tmp_path: Path):
+        """A temp file a killed writer left behind (>1 h old) is removed at load."""
+        import os
+        import time
+
+        pytest.importorskip("numpy")
+        vec = tmp_path / "vectors"
+        vec.mkdir()
+        stale = vec / "embeddings.npz.tmp-1-deadbeef"
+        fresh = vec / "embeddings.npz.tmp-2-cafef00d"
+        stale.write_bytes(b"x")
+        fresh.write_bytes(b"y")
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+
+        mgr, _fts, _ = _start(index_vault, tmp_path, "1", _counting_provider())
+        mgr.build_embeddings()
+        assert not stale.exists()
+        assert fresh.exists()  # another task's save in flight is left alone

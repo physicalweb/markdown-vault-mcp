@@ -1350,3 +1350,37 @@ def test_embedding_max_tokens_per_request_env(
 
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_MAX_TOKENS_PER_REQUEST", "lots")
     assert load_config().embedding_max_tokens_per_request == 200_000
+
+
+def test_embeddings_save_interval_defaults_to_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Unset, the snapshot is saved on every change, as upstream (AGO-1046)."""
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.delenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S", raising=False)
+
+    cfg = load_config()
+    assert cfg.embeddings_save_interval_s == 0
+    assert cfg.to_collection_kwargs()["embeddings_save_interval_s"] == 0
+
+
+def test_embeddings_save_interval_from_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S", "3600")
+
+    cfg = load_config()
+    assert cfg.embeddings_save_interval_s == 3600
+    assert cfg.to_collection_kwargs()["embeddings_save_interval_s"] == 3600
+
+
+@pytest.mark.parametrize("raw", ["-1", "hourly"])
+def test_embeddings_save_interval_rejects_invalid(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raw: str
+) -> None:
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S", raw)
+
+    with pytest.raises(ValueError, match="EMBEDDINGS_SAVE_INTERVAL_S"):
+        load_config()

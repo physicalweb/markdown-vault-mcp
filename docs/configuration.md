@@ -6,11 +6,12 @@ All configuration is via environment variables. Most use the `MARKDOWN_VAULT_MCP
 
 | Variable | Type | Default | Required | Description |
 |----------|------|---------|----------|-------------|
-| `MARKDOWN_VAULT_MCP_SOURCE_DIR` | path | — | **Yes** | Path to the markdown vault directory. Symbolic links inside the vault are followed on Python 3.13+ (3.11/3.12 do not follow symlinks); cyclic links hang the scan, so symlink-farm layouts must be acyclic |
+| `MARKDOWN_VAULT_MCP_SOURCE_DIR` | path | — | **Yes** | Path to the markdown vault directory. Symbolic links to targets inside the vault are followed on Python 3.13+ (3.11/3.12 do not follow folder symlinks); a link whose target is outside the vault is never read, listed or indexed; cyclic links hang the scan, so symlink-farm layouts must be acyclic |
 | `MARKDOWN_VAULT_MCP_READ_ONLY` | bool | `true` | No | Set to `false` to enable write operations |
 | `MARKDOWN_VAULT_MCP_WRITE_PREFIX` | string | — | No | Vault-relative folder every write must stay inside (e.g. `docs`): `write`, `edit`, `delete`, both paths of `rename`, `fetch` and uploads refuse a path outside it, naming `<prefix>/<path>` when that folder exists. Reads, search and listing stay vault-wide. Unset means no restriction. Uploads take a bare filename, so with a prefix set `create_upload_link` is always refused |
 | `MARKDOWN_VAULT_MCP_INDEX_PATH` | path | in-memory | No | Path to the SQLite FTS5 index file; set for persistence across restarts |
-| `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` | path | disabled | No | Path to the numpy embeddings file; required to enable semantic search |
+| `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` | path | disabled | No | Path the embeddings file is named from (one `.npz`, suffix replaced); required to enable semantic search |
+| `MARKDOWN_VAULT_MCP_EMBEDDINGS_SAVE_INTERVAL_S` | int | `0` | No | Minimum seconds between in-task writes of the embeddings file; `0` writes on every change. The file is reconciled with the tree by content hash at start; an empty index, or one under half of a saved file of 100 rows or more, never overwrites it (an empty or unmounted vault) |
 | `MARKDOWN_VAULT_MCP_STATE_PATH` | path | `{SOURCE_DIR}/.markdown_vault_mcp/state.json` | No | Path to the change-tracking state file |
 | `MARKDOWN_VAULT_MCP_INDEXED_FIELDS` | csv | — | No | Comma-separated frontmatter fields to promote to the tag index for structured filtering |
 | `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` | csv | — | No | Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index |

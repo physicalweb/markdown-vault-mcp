@@ -1405,14 +1405,17 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         """Rebuild vector embeddings for semantic and hybrid search.
 
         Embeddings are built automatically on startup, so this is normally
-        not needed. Use force=True to rebuild from scratch after changing
-        the embedding model. Without force, skips if embeddings already exist.
+        not needed. Without force, the existing vector index is reconciled
+        with the current documents by content: unchanged chunks keep their
+        vectors, new or changed chunks are embedded, and chunks of deleted
+        documents are dropped. Use force=True to rebuild from scratch after
+        changing the embedding model.
 
         Args:
             force: When True, discards existing embeddings and rebuilds from
                 scratch. Use only if the embedding model has changed.
-                When False (default), only embeds chunks not yet in the
-                vector index (incremental — does not skip if any exist).
+                When False (default), only embeds chunks whose content is
+                not yet in the vector index.
 
         Returns:
             Dict with chunks_embedded: number of chunks newly embedded.

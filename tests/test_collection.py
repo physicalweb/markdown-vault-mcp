@@ -388,7 +388,12 @@ class TestBuildIndex:
 
         paths2 = [row["path"] for row in col2._fts.list_notes()]
         assert ".claude/test.md" not in paths2
-        # Vectors loaded and purged, then saved back to disk.
+        # The vectors are not read at the build (AGO-932): their hits are dropped
+        # until the first flush purges them and saves.
+        similar = col2.get_similar("simple.md", limit=100)
+        assert similar
+        assert ".claude/test.md" not in {r.path for r in similar}
+        col2._index_mgr.flush_dirty_embeddings()
         assert col2._vectors is not None
         vec_paths2 = [m["path"] for m in col2._vectors._metadata]
         assert ".claude/test.md" not in vec_paths2
@@ -2584,7 +2589,7 @@ class TestSemanticSearch:
         tmp_path: Path,
         mock_provider: MockEmbeddingProvider,
     ) -> None:
-        """_load_vectors() creates an empty VectorIndex when no .npy file exists."""
+        """_load_vectors() creates an empty VectorIndex when no snapshot exists."""
         embeddings_path = tmp_path / "embeddings"
         col = Collection(
             source_dir=vault_path,
@@ -2593,8 +2598,8 @@ class TestSemanticSearch:
         )
         col.build_index()
 
-        # Confirm no .npy file exists before loading.
-        assert not (tmp_path / "embeddings.npy").exists()
+        # Confirm no snapshot exists before loading.
+        assert not (tmp_path / "embeddings.npz").exists()
 
         vectors = col._search_mgr._load_vectors()
 
@@ -2607,7 +2612,7 @@ class TestSemanticSearch:
         tmp_path: Path,
         mock_provider: MockEmbeddingProvider,
     ) -> None:
-        """_load_vectors() loads persisted embeddings when .npy file exists."""
+        """_load_vectors() loads persisted embeddings when a snapshot exists."""
         embeddings_path = tmp_path / "embeddings"
 
         # Build and persist the vector index.
@@ -2670,10 +2675,50 @@ class TestSemanticSearch:
         vectors = col2._search_mgr._load_vectors()
         assert vectors.count == expected_count
 
-        with (tmp_path / "embeddings.json").open(encoding="utf-8") as fh:
-            payload = json.load(fh)
+        import numpy as np
+
+        with np.load(tmp_path / "embeddings.npz", allow_pickle=False) as archive:
+            payload = json.loads(archive["meta"].tobytes().decode("utf-8"))
         assert payload["index_metadata"]["provider"] == "alternate-mock"
         assert payload["index_metadata"]["model"] == "alternate-model-v1"
+
+    def test_persisted_index_loads_when_embeddings_path_ends_in_npy(
+        self,
+        vault_path: Path,
+        tmp_path: Path,
+        mock_provider: MockEmbeddingProvider,
+    ) -> None:
+        """D1 (AGO-1046): a suffixed path (prod's ``embeddings.npy``) still loads.
+
+        The existence check and the save must name the same file, or every
+        start re-embeds everything and overwrites the snapshot.
+        """
+        embeddings_path = tmp_path / "embeddings.npy"
+        col1 = Collection(
+            source_dir=vault_path,
+            embeddings_path=embeddings_path,
+            embedding_provider=mock_provider,
+        )
+        col1.build_index()
+        saved = col1.build_embeddings()
+        assert saved > 0
+
+        col2 = Collection(
+            source_dir=vault_path,
+            embeddings_path=embeddings_path,
+            embedding_provider=mock_provider,
+        )
+        col2.build_index()
+        assert col2.embeddings_status()["chunk_count"] == saved
+        assert col2._search_mgr._load_vectors().count == saved
+
+        col3 = Collection(
+            source_dir=vault_path,
+            embeddings_path=embeddings_path,
+            embedding_provider=mock_provider,
+        )
+        col3.build_index()
+        assert col3._index_mgr._load_vectors().count == saved
 
     def test_require_vectors_raises_when_unconfigured(self, vault_path: Path) -> None:
         """_require_vectors() raises ValueError when provider/path are absent."""
@@ -2903,10 +2948,10 @@ class TestBuildEmbeddings:
         tmp_path: Path,
         mock_provider: MockEmbeddingProvider,
     ) -> None:
-        """build_embeddings(force=False) skips rebuild when index already has chunks.
+        """build_embeddings(force=False) re-embeds nothing when nothing changed.
 
         The first call embeds 9 chunks and saves to disk.  The second call (no
-        force) must return the same count without re-embedding.
+        force) reuses every vector: it embeds and reports 0 (AGO-1046).
         """
         embeddings_path = tmp_path / "embeddings"
         col = Collection(
@@ -2930,9 +2975,10 @@ class TestBuildEmbeddings:
 
         count2 = col.build_embeddings(force=False)
 
-        # No new embedding calls; same count returned.
+        # No new embedding calls; nothing newly embedded; the index is whole.
         assert embed_calls == []
-        assert count2 == count1
+        assert count2 == 0
+        assert col._vectors is not None and col._vectors.count == count1
 
     def test_build_embeddings_force_rebuilds(
         self,
@@ -3040,9 +3086,8 @@ class TestBuildEmbeddings:
         assert len(batch_sizes) > 1, "expected multiple embed() calls for large corpus"
         for size in batch_sizes:
             assert size <= _EMBEDDING_BATCH_SIZE
-        # The .npy file must exist (saved at the end).
-        npy_path = tmp_path / "embeddings.npy"
-        assert npy_path.exists()
+        # The snapshot file must exist (saved at the end).
+        assert (tmp_path / "embeddings.npz").exists()
 
 
 # ---------------------------------------------------------------------------
