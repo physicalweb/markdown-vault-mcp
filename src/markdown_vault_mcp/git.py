@@ -81,6 +81,10 @@ def _build_askpass_env(token: str, username: str) -> dict[str, str]:
 # so together they stay inside the 4 s the Agora daemon waits (OWN_NOTE_READ_TIMEOUT_MS).
 NOTE_GIT_TIMEOUT_S = 1.0
 
+# get_recent's git read (the last commit of each listed file): one bounded walk,
+# killed here, after which the files not yet seen answer None.
+LAST_COMMIT_TIMEOUT_S = 2.0
+
 
 def _find_git_root(path: Path) -> Path | None:
     """Find the git repository root containing *path*.
@@ -2503,6 +2507,112 @@ class GitWriteStrategy:
             return int(out.strip())
         except ValueError:
             return None
+
+    def last_commit_times(
+        self, repo_path: Path, paths: list[Path]
+    ) -> dict[Path, int | None]:
+        """Return when each file in *paths* last changed in git.
+
+        The time is the author time of the newest commit that touched the
+        file, as a Unix timestamp: when its text was last written, which a
+        file's mtime on this clone (the time a checkout or a pull wrote it)
+        does not say.  One ``git ls-files`` and one ``git log`` walk, newest
+        first, stopped as soon as every tracked path has been seen, and the
+        walk is killed at :data:`LAST_COMMIT_TIMEOUT_S`.
+
+        Args:
+            repo_path: Path inside the git repository (used to locate the root).
+            paths: Absolute paths of the files.
+
+        Returns:
+            A mapping from each of *paths* to its time, or to ``None`` when
+            git cannot say: no repository, a file not committed, a timeout,
+            or a commit at a shallow clone's boundary (which stands for every
+            older change, so its date is not the file's).
+        """
+        result: dict[Path, int | None] = dict.fromkeys(paths)
+        git_root = self._ensure_git_root(repo_path)
+        if git_root is None or not paths:
+            return result
+        root = git_root.resolve()
+        rel_of: dict[str, Path] = {}
+        for p in paths:
+            try:
+                rel_of[p.resolve().relative_to(root).as_posix()] = p
+            except ValueError:
+                continue
+        if not rel_of:
+            return result
+        tracked_out = self._read_git(
+            git_root, "--literal-pathspecs", "ls-files", "-z", "--", *rel_of
+        )
+        if tracked_out is None:
+            return result
+        wanted = {r for r in tracked_out.split("\0") if r in rel_of}
+        if not wanted:
+            return result
+        shallow: set[str] = set()
+        shallow_file = self._read_git(git_root, "rev-parse", "--git-path", "shallow")
+        if shallow_file is not None:
+            shallow_path = Path(shallow_file.strip())
+            if not shallow_path.is_absolute():
+                shallow_path = git_root / shallow_path
+            with contextlib.suppress(OSError):
+                shallow = set(shallow_path.read_text().split())
+        sentinel = "\x1e"
+        try:
+            proc = subprocess.Popen(
+                [
+                    "git",
+                    "-C",
+                    str(git_root),
+                    "-c",
+                    "core.quotepath=off",
+                    "--literal-pathspecs",
+                    "log",
+                    f"--format={sentinel}%H %at",
+                    "--name-only",
+                    "--no-renames",
+                    "--",
+                    *sorted(wanted),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+        except (OSError, ValueError):
+            return result
+        timer = threading.Timer(LAST_COMMIT_TIMEOUT_S, proc.kill)
+        timer.start()
+        try:
+            assert proc.stdout is not None
+            sha, when = "", 0
+            for raw in proc.stdout:
+                line = raw.rstrip("\n")
+                if line.startswith(sentinel):
+                    head = line[1:].split(" ", 1)
+                    sha = head[0]
+                    try:
+                        when = int(head[1])
+                    except (IndexError, ValueError):
+                        sha = ""
+                    continue
+                if not sha or line not in wanted:
+                    continue
+                wanted.discard(line)
+                result[rel_of[line]] = None if sha in shallow else when
+                if not wanted:
+                    break
+        except (OSError, ValueError):
+            pass
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            if proc.stdout is not None:
+                proc.stdout.close()
+        return result
 
     def get_file_diff(
         self,

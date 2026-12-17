@@ -898,12 +898,25 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         folder: str | None = None,
         collection: Collection = Depends(get_collection),
     ) -> list[dict[str, Any]]:
-        """Get the most recently modified notes in the collection.
+        """Get the notes whose files changed most recently on this server's copy.
 
-        Returns notes ordered by file modification time (most recent first).
-        Useful for surfacing recently changed content without a search query —
-        for example to summarize recent activity or resume work on recently
-        edited notes.
+        Returns notes ordered by file modification time on the server's copy
+        of the collection (most recent first). That time is when the server's
+        checkout or a pull last wrote the file, not when its text was
+        written: a fresh checkout writes every file at once, so an old note
+        can rank as recent. For when the text last changed, read
+        ``last_commit_at``.
+
+        Two dates per note, each answering one question:
+
+        - ``modified_at``: when this server's copy of the file was last
+          written (file mtime). Freshness of the copy, not authorship.
+        - ``last_commit_at``: when the file's text last changed in git (the
+          author time of the newest commit that touched it). ``null`` when
+          git cannot say: the file is not committed, the server has no git
+          history, or the lookup timed out.
+
+        Neither is when the note was first written.
 
         Args:
             limit: Maximum number of notes to return (default 20).
@@ -912,12 +925,19 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
 
         Returns:
             List of note info dicts, each with: path, title, folder,
-            frontmatter, modified_at (Unix timestamp), kind ("note").
+            frontmatter, modified_at (Unix timestamp, the server copy's file
+            time), last_commit_at (Unix timestamp or null, the last commit
+            touching the file), kind ("note").
         """
         results = await asyncio.to_thread(
             collection.get_recent, limit=limit, folder=folder
         )
-        return [asdict(r) for r in results]
+        commit_times = await asyncio.to_thread(
+            collection.last_commit_times, [r.path for r in results]
+        )
+        return [
+            {**asdict(r), "last_commit_at": commit_times.get(r.path)} for r in results
+        ]
 
     # --- Context dossier ---
 

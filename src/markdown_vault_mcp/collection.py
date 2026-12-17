@@ -913,6 +913,30 @@ class Collection:
         self._ensure_initialized()
         return self._search_mgr.get_recent(limit=limit, folder=folder)
 
+    def last_commit_times(self, paths: list[str]) -> dict[str, float | None]:
+        """Return when each document last changed in git, by its author time.
+
+        Args:
+            paths: Relative paths of documents in the collection.
+
+        Returns:
+            A mapping from each path to a Unix timestamp, or to ``None`` when
+            git cannot say (no git strategy, an uncommitted file, a shallow
+            clone's boundary, a timeout).  See
+            :meth:`~markdown_vault_mcp.git.GitWriteStrategy.last_commit_times`.
+        """
+        if self._git_strategy is None or not paths:
+            return dict.fromkeys(paths)
+        abs_of = {p: self._source_dir / p for p in paths}
+        times = self._git_strategy.last_commit_times(
+            self._source_dir, list(abs_of.values())
+        )
+        out: dict[str, float | None] = {}
+        for p, a in abs_of.items():
+            t = times.get(a)
+            out[p] = None if t is None else float(t)
+        return out
+
     def get_context(
         self,
         path: str,
