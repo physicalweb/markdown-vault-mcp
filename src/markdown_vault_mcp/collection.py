@@ -28,6 +28,7 @@ from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import (
     AttachmentContent,
     AttachmentInfo,
+    AttachmentPointer,
     BacklinkInfo,
     BrokenLinkInfo,
     CollectionStats,
@@ -1440,6 +1441,13 @@ class Collection:
         Delegates to :meth:`DocumentManager.read_attachment`.
         """
         return self._doc_mgr.read_attachment(path)
+
+    def describe_attachment(self, path: str) -> AttachmentPointer:
+        """Say what a non-text attachment is and where its text is, without its bytes.
+
+        Delegates to :meth:`DocumentManager.describe_attachment`.
+        """
+        return self._doc_mgr.describe_attachment(path)
 
     def write_attachment(
         self,

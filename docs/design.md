@@ -1617,7 +1617,7 @@ The server supports reading and writing non-markdown binary files (PDFs, images,
 
 | Tool | .md path | Attachment path |
 |------|----------|-----------------|
-| `read(path)` | returns markdown body + frontmatter | returns `{path, mime_type, size_bytes, content_base64, modified_at}` |
+| `read(path)` | returns markdown body + frontmatter | PDF, image, office, archive, audio/video: returns `{path, mime_type, size_bytes, note, text_version, modified_at, etag}`, no bytes; text-typed: returns `{path, mime_type, size_bytes, content_base64, modified_at, etag}` |
 | `write(path, content, frontmatter, content_base64)` | uses `content` + `frontmatter` | uses `content_base64` (base64-encoded bytes) |
 | `list_documents(include_attachments=False)` | notes only (unchanged) | also returns `AttachmentInfo` entries with `kind="attachment"`, `mime_type` |
 | `delete(path)` | removes file + index entries | removes file only (no index) |

@@ -12,6 +12,7 @@ import ipaddress
 import logging
 import subprocess
 from dataclasses import asdict
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse, urlunparse
 
@@ -28,6 +29,7 @@ from markdown_vault_mcp._author_middleware import (
 from markdown_vault_mcp.collection import Collection
 from markdown_vault_mcp.exceptions import EditConflictError
 from markdown_vault_mcp.git import GitWriteStrategy, PullResult, PushResult
+from markdown_vault_mcp.types import NOT_TEXT_ATTACHMENT_KINDS
 from markdown_vault_mcp.utils.write_guards import check_placeholder_body
 
 if TYPE_CHECKING:
@@ -424,9 +426,15 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         """Read the full content of a document or attachment by path.
 
         For .md documents: returns markdown body, frontmatter, title, folder.
-        For attachments (pdf, png, etc.): returns base64-encoded binary content
-        and MIME type. Use 'list_documents(include_attachments=True)' to
-        discover attachment paths. Use 'stats' to see allowed extensions.
+        For a PDF, an image, an office document, an archive or an audio or
+        video file: returns no bytes (a model cannot read them) and no
+        'content'. It says what the file is in 'note', and gives the path of
+        its markdown version in 'text_version' (or null, with the folder's
+        README or index named in 'note' when there is one). Read that path for
+        the text. For text-typed attachments (txt, csv, json, yaml, html, ...):
+        returns base64-encoded content and MIME type. Use
+        'list_documents(include_attachments=True)' to discover attachment
+        paths. Use 'stats' to see allowed extensions.
 
         Do not guess paths — look them up first via 'search' or 'list_documents'.
 
@@ -437,7 +445,8 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         context budget. Reads above ``MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES``
         (default 256 KB for ``.md``) or
         ``MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`` (default 1 MB for
-        binaries) raise ``ValueError`` with the right alternative. For
+        text-typed attachments) raise ``ValueError`` with the right
+        alternative. For
         partial markdown reads, pass ``section=heading`` (use the
         ``heading`` field from a ``search()`` result). For binary
         transfer, use ``create_download_link(path)`` to mint a one-time
@@ -478,18 +487,30 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
             empty {} when section= is provided; call read(path) without
             section= to get the full document's frontmatter),
             modified_at (Unix timestamp), etag (SHA-256 hex str or null).
-            For attachments: dict with path, mime_type (str or null),
-            size_bytes (int), content_base64 (str), modified_at (Unix timestamp),
-            etag (SHA-256 hex str or null).
+            For a PDF, image, office document, archive or audio/video file:
+            dict with path, mime_type (str or null), size_bytes (int), note
+            (str: what the file is, where its text is, what to do next),
+            text_version (str path of its markdown version, or null),
+            modified_at (Unix timestamp), etag (SHA-256 hex str or null).
+            For text-typed attachments: dict with path, mime_type (str or
+            null), size_bytes (int), content_base64 (str), modified_at (Unix
+            timestamp), etag (SHA-256 hex str or null).
             The 'etag' value can be passed as 'if_match' to write, edit,
             delete, or rename to guard against concurrent modifications.
 
         Raises:
             ValueError: If no file exists at the given path, the extension is
-                not in the attachment allowlist, the file exceeds the size
-                limit, or the requested section heading is not found.
+                not in the attachment allowlist, a text-typed attachment
+                exceeds the size limit, or the requested section heading is
+                not found.
         """
         if not path.endswith(".md"):
+            ext = PurePosixPath(path).suffix.lstrip(".").lower()
+            if ext in NOT_TEXT_ATTACHMENT_KINDS:
+                pointer = await asyncio.to_thread(
+                    collection.describe_attachment, path
+                )
+                return asdict(pointer)
             attachment = await asyncio.to_thread(collection.read_attachment, path)
             return asdict(attachment)
         if headings_only:

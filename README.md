@@ -477,17 +477,34 @@ Path dispatch is extension-based: a path ending in `.md` is treated as a note; a
 
 ### Reading attachments
 
-`read` returns base64-encoded content for binary attachments:
+For a PDF, an image, an office document, an archive or an audio or video file, `read` returns no bytes, since a model cannot read them. It says what the file is and where its markdown version is: a same-stem `.md` in the file's folder (or in the parent of an `originals/` folder), else the folder's `README.md` or `00-index.md` named in `note`. There is no `content` key, so a client that takes `content` as the file's text finds none:
 
 ```json
 {
-  "path": "assets/diagram.pdf",
+  "path": "papers/west-1991.pdf",
   "mime_type": "application/pdf",
   "size_bytes": 12345,
-  "content_base64": "<base64 string>",
-  "modified_at": 1741564800.0
+  "note": "This is a PDF (12 KB). read does not return its bytes; a model cannot read them. Its text is at papers/west-1991.md. Next: read that path.",
+  "text_version": "papers/west-1991.md",
+  "modified_at": 1741564800.0,
+  "etag": "<sha256>"
 }
 ```
+
+Text-typed attachments (txt, csv, json, yaml, html, ...) are returned base64-encoded, under the size cap:
+
+```json
+{
+  "path": "data/table.csv",
+  "mime_type": "text/csv",
+  "size_bytes": 12345,
+  "content_base64": "<base64 string>",
+  "modified_at": 1741564800.0,
+  "etag": "<sha256>"
+}
+```
+
+For the bytes of any attachment, use `create_download_link(path)`.
 
 ### Writing attachments
 

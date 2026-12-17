@@ -617,9 +617,53 @@ class CommitDiff:
 
 # The return value is ignored, except a git strategy's ``PushOutcome``
 # (push-on-write), which the collection reports on the write's result.
+@dataclass
+class AttachmentPointer:
+    """What ``read`` answers for a file a model cannot read as text (Agora AGO-1009).
+
+    No bytes: a PDF's or an image's base64 is unreadable to a model and costly
+    in its context.  The answer says what the file is and where its text is.
+    There is deliberately no ``content`` key, so a client that takes a string
+    ``content`` as the file's text finds none.
+
+    Attributes:
+        path: Relative path from the vault root.
+        mime_type: Detected MIME type, or ``None`` if unknown.
+        size_bytes: File size in bytes.
+        note: Plain sentences: what the file is, where its text is, the next act.
+        text_version: Vault-relative path of the file's markdown version, or ``None``.
+        modified_at: Last-modified time as a Unix timestamp float.
+        etag: The same hash a byte read gives, for ``if_match``.
+    """
+
+    path: str
+    mime_type: str | None
+    size_bytes: int
+    note: str
+    text_version: str | None
+    modified_at: float
+    etag: str | None = None
+
+
 WriteCallback = Callable[
     [Path, str, Literal["write", "edit", "delete", "rename"]], object
 ]
+
+# The attachment kinds ``read`` answers with an :class:`AttachmentPointer`
+# instead of base64: the Documents, Images, Archives and Audio / Video groups of
+# :data:`DEFAULT_ATTACHMENT_EXTENSIONS`, each with the words its note uses.  The
+# "Text and data" group, and any extension not listed here, keep the byte read.
+NOT_TEXT_ATTACHMENT_KINDS: dict[str, str] = {
+    "pdf": "a PDF",
+    **dict.fromkeys(
+        ["docx", "xlsx", "pptx", "odt", "ods", "odp"], "an office document"
+    ),
+    **dict.fromkeys(
+        ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tiff"], "an image"
+    ),
+    **dict.fromkeys(["zip", "tar", "gz"], "an archive"),
+    **dict.fromkeys(["mp3", "mp4", "wav", "ogg"], "an audio or video file"),
+}
 
 # Default set of allowed attachment extensions (without leading dot, lower-case).
 # .md is always excluded — it is always handled as a markdown note.

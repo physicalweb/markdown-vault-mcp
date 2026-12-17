@@ -1223,21 +1223,22 @@ def _mcp_env_writable_with_attachments(
 class TestMCPReadAttachment:
     """MCP read() tool dispatches to attachment path for non-.md files."""
 
-    async def test_read_attachment_returns_base64_content(
+    async def test_read_pdf_returns_a_pointer_not_base64(
         self, _mcp_env_writable_with_attachments: Path
     ) -> None:
-        import base64
-
+        # Agora AGO-1009: a PDF's bytes are unreadable to a model; read says
+        # what the file is instead (tests/test_attachment_pointer.py).
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool("read", {"path": "assets/report.pdf"})
         data = result.data
         assert data["path"] == "assets/report.pdf"
         assert data["mime_type"] == "application/pdf"
-        assert "size_bytes" in data
-        assert "content_base64" in data
-        decoded = base64.b64decode(data["content_base64"])
-        assert decoded == b"%PDF-1.4 fake content"
+        assert data["size_bytes"] == len(b"%PDF-1.4 fake content")
+        assert "content_base64" not in data
+        assert "content" not in data
+        assert data["text_version"] is None
+        assert "PDF" in data["note"]
 
     async def test_read_attachment_returns_mime_type(
         self, _mcp_env_writable_with_attachments: Path

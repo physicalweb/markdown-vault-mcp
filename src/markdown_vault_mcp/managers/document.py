@@ -30,7 +30,9 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.hashing import compute_etag, compute_file_hash
 from markdown_vault_mcp.scanner import parse_note
 from markdown_vault_mcp.types import (
+    NOT_TEXT_ATTACHMENT_KINDS,
     AttachmentContent,
+    AttachmentPointer,
     DeleteResult,
     EditResult,
     NoteContent,
@@ -903,6 +905,107 @@ class DocumentManager:
             modified_at=stat.st_mtime,
             etag=etag,
         )
+
+    def describe_attachment(self, path: str) -> AttachmentPointer:
+        """Say what a non-text attachment is and where its text is, without its bytes.
+
+        For the kinds in :data:`~markdown_vault_mcp.types.NOT_TEXT_ATTACHMENT_KINDS`
+        (Agora AGO-1009, Plan 363 B').  The same guards as
+        :meth:`read_attachment` (folder, extension, allowlist, missing file),
+        but no size cap: no bytes are returned.  The text is looked for in the
+        file's folder, and in its parent when the folder is ``originals``:
+
+        1. a ``.md`` file with the same stem, compared without case;
+        2. else the folder's ``README.md`` or ``00-index.md``, named in the note;
+        3. else the note says none was found.
+
+        Args:
+            path: Relative attachment path (e.g. ``"papers/west-1991.pdf"``).
+
+        Returns:
+            An :class:`~markdown_vault_mcp.types.AttachmentPointer`.
+
+        Raises:
+            ValueError: As :meth:`read_attachment`, less the size cap.
+        """
+        self._refuse_folder_or_extensionless(path)
+        abs_path = self._validate_attachment_path(path)
+        if not abs_path.is_file():
+            raise ValueError(
+                f"Attachment not found: {path}.{ATTACHMENT_NOT_FOUND_HINT}"
+            )
+        stat = abs_path.stat()
+        mime_type, _ = mimetypes.guess_type(path)
+        kind = NOT_TEXT_ATTACHMENT_KINDS.get(
+            Path(path).suffix.lstrip(".").lower(), "a binary file"
+        )
+        root = self._source_dir.resolve()
+        folders = [abs_path.parent]
+        if abs_path.parent.name == "originals" and abs_path.parent != root:
+            folders.append(abs_path.parent.parent)
+        text_version = self._same_stem_markdown(abs_path, folders, root)
+        size = _human_size(stat.st_size)
+        head = (
+            f"This is {kind} ({size}). read does not return its bytes; "
+            "a model cannot read them."
+        )
+        if text_version is not None:
+            note = f"{head} Its text is at {text_version}. Next: read that path."
+        else:
+            listing = self._folder_listing(folders[-1], root)
+            if listing is not None:
+                note = (
+                    f"{head} No markdown file with its name is beside it; "
+                    f"{listing} lists this folder's texts. Next: read that."
+                )
+            else:
+                note = (
+                    f"{head} No text version was found beside it. Next: ask "
+                    "whoever keeps this collection for a markdown version."
+                )
+        return AttachmentPointer(
+            path=path,
+            mime_type=mime_type,
+            size_bytes=stat.st_size,
+            note=note,
+            text_version=text_version,
+            modified_at=stat.st_mtime,
+            etag=compute_file_hash(abs_path),
+        )
+
+    @staticmethod
+    def _same_stem_markdown(
+        abs_path: Path, folders: list[Path], root: Path
+    ) -> str | None:
+        """Return the vault path of a ``.md`` beside *abs_path* with its stem.
+
+        The stem is compared without case; an exact match is preferred.
+        """
+        stem = abs_path.stem.lower()
+        for folder in folders:
+            try:
+                found = sorted(
+                    f
+                    for f in folder.iterdir()
+                    if f.suffix == ".md" and f.stem.lower() == stem and f.is_file()
+                )
+            except OSError:
+                continue
+            exact = [f for f in found if f.stem == abs_path.stem]
+            for f in exact or found:
+                resolved = f.resolve()
+                if resolved.is_relative_to(root):
+                    return resolved.relative_to(root).as_posix()
+        return None
+
+    @staticmethod
+    def _folder_listing(folder: Path, root: Path) -> str | None:
+        """Return the vault path of *folder*'s ``README.md`` or ``00-index.md``."""
+        for name in ("README.md", "00-index.md"):
+            f = folder / name
+            if f.is_file() and f.resolve().is_relative_to(root):
+                return f.resolve().relative_to(root).as_posix()
+        return None
 
     def get_toc(self, path: str) -> list[dict[str, Any]]:
         """Return table of contents for a document.
@@ -1801,3 +1904,12 @@ class DocumentManager:
                     exc_info=True,
                 )
         return pending_callbacks
+
+
+def _human_size(n: int) -> str:
+    """Return *n* bytes as a short size for a sentence ("2.9 MB", "340 KB")."""
+    if n >= 1024 * 1024:
+        return f"{n / 1024 / 1024:.1f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.0f} KB"
+    return f"{n} bytes"
