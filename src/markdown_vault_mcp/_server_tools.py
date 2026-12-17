@@ -914,7 +914,7 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
         - ``last_commit_at``: when the file's text last changed in git (the
           author time of the newest commit that touched it). ``null`` when
           git cannot say: the file is not committed, the server has no git
-          history, or the lookup timed out.
+          history or only a shallow copy of it, or the lookup timed out.
 
         Neither is when the note was first written.
 

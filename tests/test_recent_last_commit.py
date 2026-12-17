@@ -131,6 +131,19 @@ class TestCollection:
         # change: old.md's text dates from OLD, so NEW would be wrong for it.
         assert times == {"notes/old.md": None, "notes/edited.md": None}
 
+    def test_names_git_would_quote_are_still_found(self, repo: Path) -> None:
+        names = ['q"uote.md', "b\\sl.md", "t\tab.md", "ünï cödé.md"]
+        for n in names:
+            (repo / "docs" / "notes" / n).write_text("# Odd\n")
+        _commit(repo, MID, "odd names")
+        times = _col(repo / "docs").last_commit_times(
+            [f"notes/{n}" for n in names] + ["notes/old.md"]
+        )
+        assert times == {
+            **{f"notes/{n}": _ts(MID) for n in names},
+            "notes/old.md": _ts(OLD),
+        }
+
     def test_without_git_every_file_is_none(self, tmp_path: Path) -> None:
         v = tmp_path / "plain"
         v.mkdir()

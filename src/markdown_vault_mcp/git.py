@@ -17,12 +17,12 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import IO, TYPE_CHECKING, Literal
 
 import frontmatter
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.types import BlameCommit, CommitDiff, HistoryEntry
@@ -84,6 +84,17 @@ NOTE_GIT_TIMEOUT_S = 1.0
 # get_recent's git read (the last commit of each listed file): one bounded walk,
 # killed here, after which the files not yet seen answer None.
 LAST_COMMIT_TIMEOUT_S = 2.0
+
+
+def _nul_tokens(stream: IO[str]) -> Iterator[str]:
+    """Yield the NUL-separated tokens of *stream* as they arrive."""
+    pending = ""
+    while chunk := stream.read(65536):
+        pending += chunk
+        *done, pending = pending.split("\0")
+        yield from done
+    if pending:
+        yield pending
 
 
 def _find_git_root(path: Path) -> Path | None:
@@ -2566,10 +2577,9 @@ class GitWriteStrategy:
                     "git",
                     "-C",
                     str(git_root),
-                    "-c",
-                    "core.quotepath=off",
                     "--literal-pathspecs",
                     "log",
+                    "-z",
                     f"--format={sentinel}%H %at",
                     "--name-only",
                     "--no-renames",
@@ -2587,8 +2597,10 @@ class GitWriteStrategy:
         try:
             assert proc.stdout is not None
             sha, when = "", 0
-            for raw in proc.stdout:
-                line = raw.rstrip("\n")
+            for token in _nul_tokens(proc.stdout):
+                # -z: each commit is "<sentinel><sha> <time>", then its paths,
+                # unquoted, each a NUL-ended token (the first after a newline).
+                line = token.lstrip("\n")
                 if line.startswith(sentinel):
                     head = line[1:].split(" ", 1)
                     sha = head[0]
