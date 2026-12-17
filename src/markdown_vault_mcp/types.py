@@ -659,7 +659,7 @@ NOT_TEXT_ATTACHMENT_KINDS: dict[str, str] = {
         ["docx", "xlsx", "pptx", "odt", "ods", "odp"], "an office document"
     ),
     **dict.fromkeys(
-        ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tiff"], "an image"
+        ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff"], "an image"
     ),
     **dict.fromkeys(["zip", "tar", "gz"], "an archive"),
     **dict.fromkeys(["mp3", "mp4", "wav", "ogg"], "an audio or video file"),

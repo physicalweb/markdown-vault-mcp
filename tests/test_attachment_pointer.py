@@ -199,3 +199,11 @@ class TestUnchanged:
         desc = tools["read"].description or ""
         assert "text_version" in desc
         assert "For attachments (pdf, png, etc.): returns base64" not in desc
+
+
+def test_svg_is_not_a_pointer_kind() -> None:
+    """SVG is XML text a reader can use; it keeps the byte read (AGO-1009 review nit)."""
+    from markdown_vault_mcp.types import NOT_TEXT_ATTACHMENT_KINDS
+
+    assert "svg" not in NOT_TEXT_ATTACHMENT_KINDS
+    assert "png" in NOT_TEXT_ATTACHMENT_KINDS
