@@ -43,7 +43,9 @@ dependencies = [
 mcp = ["fastmcp>=3.0,<4", "mcp>=1.27.2,<2"]
 embeddings-api = ["httpx>=0.25", "numpy>=1.20"]
 embeddings = ["fastembed>=0.3", "numpy>=1.20"]
-all = ["fastmcp>=3.0,<4", "mcp>=1.27.2,<2", "httpx>=0.25", "fastembed>=0.3", "numpy>=1.20"]
+# Fork-only: the git-author mapping's re-read from Secrets Manager (agora Plan 418).
+aws = ["boto3>=1.34"]
+all = ["fastmcp>=3.0,<4", "mcp>=1.27.2,<2", "httpx>=0.25", "fastembed>=0.3", "numpy>=1.20", "boto3>=1.34"]
 # Pulls debugpy transitively via fastmcp-pvl-core's [debug] extra.  The
 # version range is inherited from the [project] dependency on
 # fastmcp-pvl-core above; pip resolves a single, consistent version.
@@ -165,7 +167,7 @@ check_untyped_defs = true
 no_implicit_optional = true
 
 [[tool.mypy.overrides]]
-module = ["frontmatter", "frontmatter.*", "yaml", "yaml.*"]
+module = ["frontmatter", "frontmatter.*", "yaml", "yaml.*", "boto3", "boto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

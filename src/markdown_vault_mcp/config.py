@@ -199,6 +199,7 @@ class CollectionConfig:
     git_lfs: bool = True
     git_pull_interval_s: int = 600
     git_author_mapping_path: Path | None = None
+    git_author_mapping_secret: str | None = None
     github_webhook_secret: str | None = None
     attachment_extensions: list[str] | None = None
     max_attachment_size_mb: float = 1.0  # MB; 0 = unlimited
@@ -641,6 +642,8 @@ def load_config() -> CollectionConfig:
         Path(raw_git_author_mapping) if raw_git_author_mapping else None
     )
     logger.debug("load_config: git_author_mapping_path=%s", git_author_mapping_path)
+    git_author_mapping_secret: str | None = _env("GIT_AUTHOR_MAPPING_SECRET") or None
+    logger.debug("load_config: git_author_mapping_secret=%s", git_author_mapping_secret)
 
     raw_webhook_secret = (_env("GITHUB_WEBHOOK_SECRET") or "").strip()
     github_webhook_secret: str | None = raw_webhook_secret or None
@@ -947,6 +950,7 @@ def load_config() -> CollectionConfig:
         git_lfs=git_lfs,
         git_pull_interval_s=git_pull_interval_s,
         git_author_mapping_path=git_author_mapping_path,
+        git_author_mapping_secret=git_author_mapping_secret,
         github_webhook_secret=github_webhook_secret,
         attachment_extensions=attachment_extensions,
         max_attachment_size_mb=max_attachment_size_mb,

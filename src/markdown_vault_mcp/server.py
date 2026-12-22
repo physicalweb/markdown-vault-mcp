@@ -204,7 +204,10 @@ def make_server(transport: str = "stdio") -> FastMCP:
     from ._author_middleware import GitAuthorAttributionMiddleware
 
     mcp.add_middleware(
-        GitAuthorAttributionMiddleware(mapping_path=config.git_author_mapping_path)
+        GitAuthorAttributionMiddleware(
+            mapping_path=config.git_author_mapping_path,
+            secret_id=config.git_author_mapping_secret,
+        )
     )
 
     # Optional: enable opt-in per-subject authorization on tools / resources /
