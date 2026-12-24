@@ -131,6 +131,7 @@ Client → markdown-vault-mcp (OIDCProxy) → OIDC Provider
 | `MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL` | OIDC discovery endpoint |
 | `MARKDOWN_VAULT_MCP_OIDC_CLIENT_ID` | Client ID registered with your provider (oidc-proxy mode only) |
 | `MARKDOWN_VAULT_MCP_OIDC_CLIENT_SECRET` | Client secret (oidc-proxy mode only) |
+| `MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS` | Comma-separated OIDC `sub` values admitted for read and write, matched exactly; every other subject gets 401 and is logged. The server refuses to start with OIDC configured and this unset. The static bearer token is not affected |
 
 ### Optional variables
 

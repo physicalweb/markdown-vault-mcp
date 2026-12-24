@@ -222,6 +222,10 @@
           "default": "openid"
         },
         {
+          "name": "MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS",
+          "description": "Comma-separated OIDC sub values admitted; required with OIDC"
+        },
+        {
           "name": "MARKDOWN_VAULT_MCP_OIDC_VERIFY_ACCESS_TOKEN",
           "description": "Verify access token JWT instead of id_token",
           "format": "boolean",
@@ -463,6 +467,10 @@
           "name": "MARKDOWN_VAULT_MCP_OIDC_REQUIRED_SCOPES",
           "description": "Space-separated required OIDC scopes",
           "default": "openid"
+        },
+        {
+          "name": "MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS",
+          "description": "Comma-separated OIDC sub values admitted; required with OIDC"
         },
         {
           "name": "MARKDOWN_VAULT_MCP_OIDC_VERIFY_ACCESS_TOKEN",

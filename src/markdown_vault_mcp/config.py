@@ -222,6 +222,7 @@ class CollectionConfig:
     oidc_required_scopes: str | None = None
     oidc_jwt_signing_key: str | None = None
     oidc_verify_access_token: bool = False
+    oidc_allowed_subjects: tuple[str, ...] = ()
     bearer_token: str | None = None
 
     # Embedding providers
@@ -784,6 +785,11 @@ def load_config() -> CollectionConfig:
     )
     logger.debug("load_config: oidc_verify_access_token=%s", oidc_verify_access_token)
 
+    oidc_allowed_subjects = tuple(
+        s.strip() for s in (_env("OIDC_ALLOWED_SUBJECTS") or "").split(",") if s.strip()
+    )
+    logger.debug("load_config: oidc_allowed_subjects=%d", len(oidc_allowed_subjects))
+
     raw_bearer_token = (_env("BEARER_TOKEN") or "").strip()
     bearer_token: str | None = raw_bearer_token or None
     logger.debug("load_config: bearer_token=%s", "set" if bearer_token else "not set")
@@ -960,6 +966,7 @@ def load_config() -> CollectionConfig:
         oidc_required_scopes=oidc_required_scopes,
         oidc_jwt_signing_key=oidc_jwt_signing_key,
         oidc_verify_access_token=oidc_verify_access_token,
+        oidc_allowed_subjects=oidc_allowed_subjects,
         bearer_token=bearer_token,
         embedding_provider=embedding_provider,
         ollama_host=ollama_host,

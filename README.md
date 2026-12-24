@@ -292,6 +292,7 @@ Full OAuth 2.1 authentication for HTTP deployments. OIDC activates when all four
 | `MARKDOWN_VAULT_MCP_OIDC_AUDIENCE` | No | Expected JWT audience claim; leave unset if your provider does not set one |
 | `MARKDOWN_VAULT_MCP_OIDC_REQUIRED_SCOPES` | No | Comma-separated required scopes; default `openid` |
 | `MARKDOWN_VAULT_MCP_OIDC_VERIFY_ACCESS_TOKEN` | No | Set `true` to verify the upstream access token as a JWT instead of the id token. Only needed when your provider issues JWT access tokens and you require audience-claim validation on that token. Default: verify the id token (works with all providers, including opaque-token issuers like Authelia) |
+| `MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS` | Yes | Comma-separated OIDC `sub` values admitted for read and write, matched exactly; every other subject gets 401 and is logged. The server refuses to start with OIDC configured and this unset. The static bearer token is not affected |
 
 ## CLI Reference
 

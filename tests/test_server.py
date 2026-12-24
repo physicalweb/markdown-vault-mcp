@@ -66,6 +66,7 @@ _CLEAR_VARS = (
     "MARKDOWN_VAULT_MCP_OIDC_CLIENT_SECRET",
     "MARKDOWN_VAULT_MCP_OIDC_JWT_SIGNING_KEY",
     "MARKDOWN_VAULT_MCP_OIDC_AUDIENCE",
+    "MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS",
     "MARKDOWN_VAULT_MCP_OIDC_REQUIRED_SCOPES",
 )
 
@@ -928,6 +929,7 @@ _OIDC_VARS = (
     "MARKDOWN_VAULT_MCP_OIDC_CLIENT_SECRET",
     "MARKDOWN_VAULT_MCP_OIDC_JWT_SIGNING_KEY",
     "MARKDOWN_VAULT_MCP_OIDC_AUDIENCE",
+    "MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS",
     "MARKDOWN_VAULT_MCP_OIDC_REQUIRED_SCOPES",
     "MARKDOWN_VAULT_MCP_OIDC_VERIFY_ACCESS_TOKEN",
 )
@@ -937,6 +939,7 @@ _OIDC_REQUIRED = {
     "MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL": "https://auth.example.com/.well-known/openid-configuration",
     "MARKDOWN_VAULT_MCP_OIDC_CLIENT_ID": "test-client",
     "MARKDOWN_VAULT_MCP_OIDC_CLIENT_SECRET": "test-secret",
+    "MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS": "test|subject",
 }
 
 
@@ -2836,6 +2839,8 @@ class TestAuthModeSelection:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
         for var, val in _OIDC_REQUIRED.items():
             monkeypatch.setenv(var, val)
+        # With a list and no auth the server refuses to start (AGO-1252).
+        monkeypatch.delenv("MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS")
 
         with (
             patch("markdown_vault_mcp.server.build_auth", return_value=None),

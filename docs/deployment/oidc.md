@@ -20,6 +20,7 @@ Set `MARKDOWN_VAULT_MCP_AUTH_MODE` to force a mode, or let the server auto-detec
 |----------|-------------|
 | `MARKDOWN_VAULT_MCP_BASE_URL` | Public base URL of the server |
 | `MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL` | OIDC discovery endpoint |
+| `MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS` | Comma-separated `sub` values admitted for read and write, matched exactly; every other subject gets 401 and is logged. The server refuses to start without it |
 
 Optional: `OIDC_AUDIENCE`, `OIDC_REQUIRED_SCOPES` (same as OIDCProxy mode).
 
@@ -33,6 +34,7 @@ No `CLIENT_ID` or `CLIENT_SECRET` needed — tokens are validated locally via JW
 | `MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL` | OIDC discovery endpoint (e.g. `https://auth.example.com/.well-known/openid-configuration`) |
 | `MARKDOWN_VAULT_MCP_OIDC_CLIENT_ID` | OIDC client ID registered with your provider |
 | `MARKDOWN_VAULT_MCP_OIDC_CLIENT_SECRET` | OIDC client secret |
+| `MARKDOWN_VAULT_MCP_OIDC_ALLOWED_SUBJECTS` | Comma-separated `sub` values admitted for read and write, matched exactly; every other subject gets 401 and is logged. The server refuses to start without it |
 
 ## Optional Variables
 

@@ -51,6 +51,7 @@ from ._server_deps import make_collection_lifespan
 from ._server_prompts import register_prompts
 from ._server_resources import register_resources
 from ._server_tools import register_tools
+from ._subject_allowlist import restrict_oidc_subjects
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +154,8 @@ def make_server(transport: str = "stdio") -> FastMCP:
         instructions = _build_default_instructions(read_only=is_read_only)
 
     auth = build_auth(config.server)
+    # Fork-only (AGO-1252): a valid token is not enough; its subject must be listed.
+    restrict_oidc_subjects(auth, config.oidc_allowed_subjects)
     # build_auth returns None only for mode="none" or precondition-miss inside an
     # OIDC builder (missing required fields).  pvl-core 2.0 raises ConfigurationError
     # on actual discovery failures (httpx missing, network error, malformed discovery
