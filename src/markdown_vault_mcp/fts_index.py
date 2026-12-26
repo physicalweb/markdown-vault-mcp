@@ -309,7 +309,8 @@ class _PerThreadConnections:
 
     A thread's connection is opened at its first use, and closed once the
     thread has ended and another thread opens one, so short-lived threads do
-    not pile up open files.
+    not pile up open files.  Only :meth:`close` ever meets a connection in use
+    by another thread, and it waits for that use to end.
     """
 
     def __init__(self, db_path: Path | str) -> None:
@@ -318,11 +319,11 @@ class _PerThreadConnections:
         self._lock = threading.Lock()  # guards _open and _closed
         self._closed = False
         # The first connection also makes the schema and turns WAL on.
-        first = _open_connection(db_path)
+        first = _OneAtATime(_open_connection(db_path))
         self._local.conn = first
         self._open = [(threading.current_thread(), first)]
 
-    def get(self) -> sqlite3.Connection:
+    def get(self) -> _OneAtATime:
         """Return the calling thread's connection.
 
         Raises:
@@ -330,7 +331,7 @@ class _PerThreadConnections:
                 that already had a connection gets it back closed, and its
                 first use raises the same.
         """
-        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        conn: _OneAtATime | None = getattr(self._local, "conn", None)
         if conn is not None:
             return conn
         with self._lock:
@@ -345,13 +346,13 @@ class _PerThreadConnections:
                 else:
                     old.close()
             self._open = in_use
-            conn = _connect(self._db_path)
+            conn = _OneAtATime(_connect(self._db_path))
             self._open.append((threading.current_thread(), conn))
             self._local.conn = conn
         return conn
 
     def close(self) -> None:
-        """Close every thread's connection."""
+        """Close every thread's connection, each once its use has ended."""
         with self._lock:
             self._closed = True
             for _, conn in self._open:
@@ -376,13 +377,12 @@ class _Rows:
 
 
 class _OneAtATime:
-    """The one connection an in-memory index has, used by one thread at a time.
+    """A connection used by one thread at a time, and never closed while in use.
 
-    A second connection to ``":memory:"`` is a second, empty database, and
-    SQLite's shared cache, which would join them, refuses a read during a
-    write ("database table is locked") instead of waiting.  So a query holds
-    the lock until its rows are fetched, and a ``with`` block holds it until
-    its transaction ends.
+    A query holds the lock until its rows are fetched, and a ``with`` block
+    holds it until its transaction ends.  :meth:`close` takes the same lock:
+    closing a connection under another thread's running statement can crash
+    the process (AGO-1318).
     """
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -435,8 +435,9 @@ class FTSIndex:
     types (nested dicts, objects) are stored in the raw JSON blob only and
     are not indexed.
 
-    Every method but :meth:`close` may be called from any thread, at the same
-    time as any other.  Close it once nothing else is using it.
+    Every method may be called from any thread, at the same time as any
+    other.  :meth:`close` waits for the calls that are using the database;
+    after it, every other call raises ``sqlite3.ProgrammingError``.
 
     Args:
         db_path: Path to the SQLite database file.  Pass ``":memory:"`` (the
@@ -453,20 +454,31 @@ class FTSIndex:
     ) -> None:
         self._db_path = db_path
         self._indexed_fields: list[str] = indexed_frontmatter_fields or []
+        # A second connection to ":memory:" is a second, empty database, and
+        # SQLite's shared cache, which would join them, refuses a read during
+        # a write ("database table is locked") instead of waiting: so an
+        # in-memory index has one connection, and its threads take turns.
         self._connections: _PerThreadConnections | _OneAtATime = (
             _OneAtATime(_open_connection(db_path))
             if str(db_path) == ":memory:"
             else _PerThreadConnections(db_path)
         )
         self._search_turn = threading.Lock()
+        self._closing = False
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 
     @property
-    def _conn(self) -> sqlite3.Connection | _OneAtATime:
-        """The connection the calling thread may use: never keep it for another."""
+    def _conn(self) -> _OneAtATime:
+        """The connection the calling thread may use: never keep it for another.
+
+        Refused from the moment :meth:`close` is called, so threads that keep
+        calling cannot hold it up.  A transaction asks once, and so finishes.
+        """
+        if self._closing:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed index.")
         if isinstance(self._connections, _OneAtATime):
             return self._connections
         return self._connections.get()
@@ -747,8 +759,8 @@ class FTSIndex:
             Total number of chunks (sections) indexed.
         """
         total_chunks = 0
-        with self._conn:
-            cur = self._conn.cursor()
+        with self._conn as conn:
+            cur = conn.cursor()
             for note in notes:
                 folder = _derive_folder(note.path)
                 self._delete_document(cur, note.path)
@@ -779,8 +791,8 @@ class FTSIndex:
             Number of chunks (sections) indexed for this document.
         """
         folder = _derive_folder(note.path)
-        with self._conn:
-            cur = self._conn.cursor()
+        with self._conn as conn:
+            cur = conn.cursor()
             self._delete_document(cur, note.path)
             doc_id = self._insert_document(cur, note, folder)
             self._insert_sections(cur, doc_id, note)
@@ -801,8 +813,8 @@ class FTSIndex:
         Returns:
             Number of document rows deleted (0 if path was not indexed).
         """
-        with self._conn:
-            cur = self._conn.cursor()
+        with self._conn as conn:
+            cur = conn.cursor()
             deleted = self._delete_document(cur, path)
         if deleted:
             logger.debug("delete_by_path: removed %s", path)
@@ -1304,10 +1316,8 @@ class FTSIndex:
             if new_path != row["target_path"]:
                 updates.append((new_path, row["id"]))
 
-        with self._conn:
-            self._conn.executemany(
-                "UPDATE links SET target_path = ? WHERE id = ?", updates
-            )
+        with self._conn as conn:
+            conn.executemany("UPDATE links SET target_path = ? WHERE id = ?", updates)
         updated = len(updates)
 
         if updated:
@@ -1747,10 +1757,11 @@ class FTSIndex:
     def close(self) -> None:
         """Close the database, on whichever thread it was used.
 
-        A search that is running finishes first: closing its connection under
-        it can crash the process.  After calling this method, the index must
-        not be used.
+        A query or a transaction that is running, in any thread, finishes
+        first: closing its connection under it can crash the process.  A call
+        that comes later, or is between two queries, raises
+        ``sqlite3.ProgrammingError``.
         """
-        with self._search_turn:
-            self._connections.close()
+        self._closing = True
+        self._connections.close()
         logger.debug("FTSIndex closed (db_path=%s)", self._db_path)

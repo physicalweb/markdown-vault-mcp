@@ -13,12 +13,16 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from markdown_vault_mcp.collection import Collection
-from markdown_vault_mcp.fts_index import FTSIndex
+from markdown_vault_mcp.fts_index import (
+    FTSIndex,
+    _OneAtATime,
+    _PerThreadConnections,
+)
 from markdown_vault_mcp.types import Chunk, ParsedNote
 
 if TYPE_CHECKING:
@@ -190,7 +194,7 @@ def test_connections_of_ended_threads_are_closed(tmp_path: Path) -> None:
     seen = [_in_thread(lambda: index._conn) for _ in range(30)]
     still_open = 0
     for conn in seen:
-        assert isinstance(conn, sqlite3.Connection)
+        assert isinstance(conn, _OneAtATime)
         try:
             conn.execute("SELECT 1")
             still_open += 1
@@ -204,7 +208,6 @@ def test_connections_of_ended_threads_are_closed(tmp_path: Path) -> None:
 
 def test_a_thread_ending_during_the_clean_up_keeps_its_place(tmp_path: Path) -> None:
     """Its connection is closed later, never lost while still open."""
-    from markdown_vault_mcp.fts_index import _PerThreadConnections
 
     class Ending(threading.Thread):
         asked = 0
@@ -217,7 +220,7 @@ def test_a_thread_ending_during_the_clean_up_keeps_its_place(tmp_path: Path) -> 
     connections = index._connections
     assert isinstance(connections, _PerThreadConnections)
     conn = sqlite3.connect(tmp_path / "index.db", check_same_thread=False)
-    connections._open.append((Ending(), conn))
+    connections._open.append((Ending(), _OneAtATime(conn)))
     _in_thread(index.list_notes)
     index.close()
     with pytest.raises(sqlite3.ProgrammingError):
@@ -267,7 +270,7 @@ def test_searches_take_turns_and_other_reads_do_not_wait(tmp_path: Path) -> None
         conn.create_function("wait", 0, wait)
 
     def search() -> int:
-        slow_open(index._conn)  # type: ignore[arg-type]
+        slow_open(index._conn._conn)
         return len(index._search_rows("SELECT wait()", []))
 
     with ThreadPoolExecutor(5) as pool:
@@ -287,40 +290,84 @@ def test_a_search_that_fails_gives_up_its_turn(index: FTSIndex) -> None:
     assert len(_in_thread(lambda: index.search("kestrel"))) == 1  # type: ignore[arg-type]
 
 
-def test_close_waits_for_the_search_that_is_running(index: FTSIndex) -> None:
-    """Closing a connection under its running search can crash the process."""
-    real = index._connections
-    events: list[str] = []
-    searching, closing = threading.Event(), threading.Event()
+@pytest.mark.parametrize(
+    ("held", "call"),
+    [
+        ("execute", lambda index: index.search("kestrel")),
+        ("execute", lambda index: index.list_notes()),
+        ("cursor", lambda index: index.upsert_note(_note("b.md"))),
+        ("cursor", lambda index: index.delete_by_path("a.md")),
+        ("executemany", lambda index: index.resolve_vault_wikilinks() == 0),
+    ],
+    ids=["search", "read", "write", "delete", "links"],
+)
+def test_close_waits_for_the_call_that_is_running(
+    index_path: Path | None,
+    monkeypatch: pytest.MonkeyPatch,
+    held: str,
+    call: Callable[[FTSIndex], object],
+) -> None:
+    """Closing a connection under a running call can crash the process (AGO-1318).
 
-    class SlowSearch:
-        """Stands in for the connections, so a failure here is not a crash."""
+    The call is held just before it enters SQLite, so a close that does not
+    wait fails it with "closed database" here, and not with a crash.
+    """
+    armed, running, closing = (threading.Event() for _ in range(3))
 
-        def get(self) -> SlowSearch:
-            return self
-
-        def execute(self, *_: object) -> SlowSearch:
-            searching.set()
+    def hold(method: str) -> None:
+        if method == held and armed.is_set():
+            armed.clear()
+            running.set()
             closing.wait(WAIT_S)
             time.sleep(0.2)  # time for a close that does not wait to get in
-            events.append("search done")
-            return self
 
-        def fetchall(self) -> list[sqlite3.Row]:
-            return []
+    class Held(sqlite3.Connection):
+        def execute(self, *args: Any) -> sqlite3.Cursor:
+            hold("execute")
+            return super().execute(*args)
 
-        def close(self) -> None:
-            events.append("closed")
+        def executemany(self, *args: Any) -> sqlite3.Cursor:
+            hold("executemany")
+            return super().executemany(*args)
+
+        def cursor(self, *args: Any) -> Any:
+            hold("cursor")
+            return super().cursor(*args)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(
+        sqlite3, "connect", lambda *a, **kw: connect(*a, factory=Held, **kw)
+    )
+    index = FTSIndex(index_path or ":memory:")
+    index.upsert_note(_note("a.md"))
 
     def close() -> None:
         closing.set()
         index.close()
 
-    index._connections = SlowSearch()  # type: ignore[assignment]
     with ThreadPoolExecutor(2) as pool:
-        search = pool.submit(index._search_rows, "SELECT 1", [])
-        assert searching.wait(WAIT_S)
+        # The thread has its connection before the call that is held.
+        pool.submit(index.list_notes).result(timeout=WAIT_S)
+        armed.set()
+        running_call = pool.submit(call, index)
+        assert running.wait(WAIT_S)
         pool.submit(close).result(timeout=WAIT_S)
-        search.result(timeout=WAIT_S)
-    index._connections = real
-    assert events == ["search done", "closed"]
+        assert running_call.result(timeout=WAIT_S)
+    with pytest.raises(sqlite3.ProgrammingError):
+        index.list_notes()
+
+
+def test_close_is_not_held_up_by_threads_that_keep_calling(index: FTSIndex) -> None:
+    """Close waits for the running call only: a later one is refused at once."""
+    index.upsert_note(_note("a.md"))
+    conn = _in_thread(lambda: index._conn)
+    assert isinstance(conn, _OneAtATime)
+    with ThreadPoolExecutor(2) as pool:
+        with conn:  # a call is running
+            closing = pool.submit(index.close)
+            while not index._closing:
+                time.sleep(0.001)
+            with pytest.raises(sqlite3.ProgrammingError, match="closed index"):
+                index.list_notes()
+            assert not closing.done()
+        closing.result(timeout=WAIT_S)
