@@ -179,7 +179,7 @@ def _fetch_secret_string(secret_id: str) -> str:
     client = boto3.client(
         "secretsmanager",
         region_name=os.environ.get("AWS_REGION") or None,
-        config=Config(connect_timeout=5, read_timeout=5, retries={"max_attempts": 2}),
+        config=Config(connect_timeout=5, read_timeout=5, retries={"total_max_attempts": 2}),
     )
     value = client.get_secret_value(SecretId=secret_id)["SecretString"]
     if not isinstance(value, str):
