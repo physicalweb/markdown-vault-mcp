@@ -554,3 +554,28 @@ def test_unwritable_file_keeps_the_refreshed_mapping(tmp_path: Path) -> None:
             "mira@personas.agora.local",
         )
     assert path.read_text(encoding="utf-8") == _BASE_MAPPING
+
+
+@pytest.mark.parametrize("variable", ["AWS_REGION", "AWS_DEFAULT_REGION"])
+def test_the_fetch_takes_the_region_ecs_sets(
+    monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    """With the real boto3: by itself it reads only ``AWS_DEFAULT_REGION``."""
+    pytest.importorskip("boto3")
+    from botocore.client import BaseClient
+
+    from markdown_vault_mcp._author_middleware import _fetch_secret_string
+
+    for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", "/dev/null")
+    monkeypatch.setenv(variable, "us-east-1")
+    regions: list[str] = []
+
+    def answer(self: BaseClient, _operation: str, _params: Any) -> dict[str, str]:
+        regions.append(self.meta.region_name)
+        return {"SecretString": _BASE_MAPPING}
+
+    monkeypatch.setattr(BaseClient, "_make_api_call", answer)
+    assert _fetch_secret_string("s") == _BASE_MAPPING
+    assert regions == ["us-east-1"]

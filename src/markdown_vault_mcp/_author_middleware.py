@@ -68,6 +68,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -172,9 +173,12 @@ def _fetch_secret_string(secret_id: str) -> str:
     import boto3
     from botocore.config import Config
 
+    # boto3 reads AWS_DEFAULT_REGION but not AWS_REGION, which ECS sets; None
+    # leaves the choice to boto3.
     # Short timeouts: the fetch blocks the one call that missed.
     client = boto3.client(
         "secretsmanager",
+        region_name=os.environ.get("AWS_REGION") or None,
         config=Config(connect_timeout=5, read_timeout=5, retries={"max_attempts": 2}),
     )
     value = client.get_secret_value(SecretId=secret_id)["SecretString"]
