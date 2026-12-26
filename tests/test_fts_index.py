@@ -1011,3 +1011,115 @@ class TestGetRecent:
         """get_recent on empty index returns []."""
         idx = FTSIndex(":memory:")
         assert idx.get_recent() == []
+
+
+def _worded(path: str, *words: str) -> ParsedNote:
+    """Return a note with one section per word."""
+    return make_note(
+        path=path,
+        chunks=[
+            Chunk(heading=w, heading_level=1, content=w, start_line=n)
+            for n, w in enumerate(words)
+        ],
+    )
+
+
+class TestFtsRowids:
+    """A full-text row carries its section's id, so a delete needs no scan."""
+
+    @staticmethod
+    def _out_of_step(path: Path) -> int:
+        import sqlite3
+
+        conn = sqlite3.connect(str(path))
+        try:
+            sections = conn.execute(
+                "SELECT s.id, d.path, s.content FROM sections s"
+                " JOIN documents d ON d.id = s.document_id"
+            ).fetchall()
+            rows = conn.execute("SELECT rowid, path, content FROM notes_fts").fetchall()
+        finally:
+            conn.close()
+        return len(set(sections) ^ set(rows))
+
+    def test_in_step_after_writes_replacements_and_deletes(
+        self, tmp_path: Path
+    ) -> None:
+        db = tmp_path / "i.db"
+        idx = FTSIndex(db)
+        for turn in range(3):
+            for n in range(5):
+                idx.upsert_note(_worded(f"n{n}.md", f"word{n}", f"turn{turn}"))
+            idx.delete_by_path("n4.md")
+        idx.build_from_notes([_worded("n1.md", "bulk")])
+        gone, left = idx.search("turn1"), idx.search("turn2")
+        idx.close()
+        assert gone == []
+        assert sorted(r.path for r in left) == ["n0.md", "n2.md", "n3.md"]
+        assert self._out_of_step(db) == 0
+
+    def test_an_older_index_is_renumbered_once(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        db = tmp_path / "old.db"
+        idx = FTSIndex(db)
+        for n in range(4):
+            idx.upsert_note(_worded(f"n{n}.md", f"word{n}", "shared"))
+        idx.close()
+        conn = sqlite3.connect(str(db))
+        conn.execute("UPDATE notes_fts SET rowid = rowid + 100")
+        conn.execute("PRAGMA user_version = 0")
+        conn.commit()
+        conn.close()
+        assert self._out_of_step(db) > 0
+
+        idx = FTSIndex(db)
+        conn = sqlite3.connect(str(db))
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        conn.close()
+        idx.upsert_note(_worded("n2.md", "changed"))
+        old, new = idx.search("word2"), idx.search("changed")
+        idx.close()
+        assert old == []
+        assert [r.path for r in new] == ["n2.md"]
+        assert self._out_of_step(db) == 0
+
+    def test_the_delete_does_not_read_the_whole_table(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        from markdown_vault_mcp.fts_index import _DELETE_FTS_ROWS
+
+        db = tmp_path / "i.db"
+        FTSIndex(db).close()
+        conn = sqlite3.connect(str(db))
+
+        def plan(sql: str) -> list[str]:
+            return [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, ("a",))]
+
+        by_id = plan(_DELETE_FTS_ROWS)
+        by_path = plan("DELETE FROM notes_fts WHERE path = ?")
+        conn.close()
+        # "INDEX 0:=" is a look-up by rowid; without "=" every row is read.
+        assert any("notes_fts" in s and s.endswith(":=") for s in by_id), by_id
+        assert not any(s.endswith(":=") for s in by_path), by_path
+
+    def test_an_older_index_without_full_text_rows_gets_them(
+        self, tmp_path: Path
+    ) -> None:
+        import sqlite3
+
+        db = tmp_path / "bare.db"
+        idx = FTSIndex(db)
+        idx.upsert_note(_worded("n.md", "word"))
+        idx.close()
+        conn = sqlite3.connect(str(db))
+        conn.execute("DELETE FROM notes_fts")
+        conn.execute("PRAGMA user_version = 0")
+        conn.commit()
+        conn.close()
+
+        idx = FTSIndex(db)
+        found = idx.search("word")
+        idx.close()
+        assert [r.path for r in found] == ["n.md"]
+        assert self._out_of_step(db) == 0

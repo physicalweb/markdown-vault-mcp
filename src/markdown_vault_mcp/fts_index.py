@@ -116,6 +116,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
 """
 
 
+# ``user_version`` of an index whose full-text rows carry their section's id.
+_FTS_ROWIDS_ALIGNED = 1
+
+# By rowid: ``path`` is a full-text column, so matching on it reads the whole
+# table, once per note of a build.
+_DELETE_FTS_ROWS = """
+DELETE FROM notes_fts WHERE rowid IN (
+    SELECT s.id FROM sections s
+    JOIN documents d ON d.id = s.document_id
+    WHERE d.path = ?
+)
+"""
+
+
 def _escape_like(value: str) -> str:
     """Escape SQLite LIKE special characters in ``value``.
 
@@ -201,6 +215,35 @@ def _connect(db_path: Path | str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def _align_fts_rowids(conn: sqlite3.Connection) -> None:
+    """Give every full-text row the id of its section, once per index file.
+
+    An index written before 2026-12-26 numbered the two tables separately.
+    ``user_version`` says it has been done; a new index is only marked.
+    """
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= _FTS_ROWIDS_ALIGNED:
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        # Another process may have done it while this one waited.
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version < _FTS_ROWIDS_ALIGNED:
+            conn.execute("DELETE FROM notes_fts")
+            moved = conn.execute(
+                """
+                INSERT INTO notes_fts
+                    (rowid, path, title, folder, heading, content)
+                SELECT s.id, d.path, d.title, d.folder,
+                       COALESCE(s.heading, ''), s.content
+                FROM sections s JOIN documents d ON d.id = s.document_id
+                ORDER BY s.id
+                """
+            ).rowcount
+            if moved:
+                logger.info("fts_index: renumbered %d full-text rows", moved)
+            conn.execute(f"PRAGMA user_version = {_FTS_ROWIDS_ALIGNED}")
 
 
 def _open_connection(db_path: Path | str) -> sqlite3.Connection:
@@ -319,7 +362,9 @@ class _PerThreadConnections:
         self._lock = threading.Lock()  # guards _open and _closed
         self._closed = False
         # The first connection also makes the schema and turns WAL on.
-        first = _OneAtATime(_open_connection(db_path))
+        conn = _open_connection(db_path)
+        _align_fts_rowids(conn)
+        first = _OneAtATime(conn)
         self._local.conn = first
         self._open = [(threading.current_thread(), first)]
 
@@ -543,7 +588,9 @@ class FTSIndex:
     ) -> None:
         """Insert all chunks for a document into ``sections``.
 
-        Also inserts one row per chunk into the ``notes_fts`` virtual table.
+        Also inserts one row per chunk into the ``notes_fts`` virtual table,
+        under the section's own id, which is how :meth:`_delete_document`
+        finds it again.
 
         Args:
             cur: Active cursor inside the current transaction.
@@ -568,10 +615,11 @@ class FTSIndex:
             )
             cur.execute(
                 """
-                INSERT INTO notes_fts (path, title, folder, heading, content)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO notes_fts (rowid, path, title, folder, heading, content)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    cur.lastrowid,
                     note.path,
                     note.title,
                     folder,
@@ -736,7 +784,7 @@ class FTSIndex:
         Returns:
             Number of document rows deleted (0 or 1).
         """
-        cur.execute("DELETE FROM notes_fts WHERE path = ?", (path,))
+        cur.execute(_DELETE_FTS_ROWS, (path,))
         cur.execute("DELETE FROM documents WHERE path = ?", (path,))
         return cur.rowcount
 
