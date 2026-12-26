@@ -458,6 +458,7 @@ class FTSIndex:
             if str(db_path) == ":memory:"
             else _PerThreadConnections(db_path)
         )
+        self._search_turn = threading.Lock()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -469,6 +470,17 @@ class FTSIndex:
         if isinstance(self._connections, _OneAtATime):
             return self._connections
         return self._connections.get()
+
+    def _search_rows(self, sql: str, params: list[object]) -> list[sqlite3.Row]:
+        """Run a full-text query, one at a time.
+
+        Ranking is CPU work inside SQLite, whose memory counter takes one lock
+        for the whole process: queries that overlap on several cores spend more
+        time on that lock than on the answers (24 at once took 3 to 6 times as
+        long).  Every other read still runs beside a search.
+        """
+        with self._search_turn:
+            return self._conn.execute(sql, params).fetchall()
 
     def _insert_document(
         self,
@@ -922,7 +934,7 @@ class FTSIndex:
             snippet_words,
         )
         try:
-            cur = self._conn.execute(sql, params)
+            rows = self._search_rows(sql, params)
         except sqlite3.OperationalError as exc:
             if not _is_query_syntax_error(exc):
                 raise
@@ -937,12 +949,11 @@ class FTSIndex:
                 return []
             params[len(snippet_params)] = terms
             try:
-                cur = self._conn.execute(sql, params)
+                rows = self._search_rows(sql, params)
             except sqlite3.OperationalError as exc2:
                 if _is_query_syntax_error(exc2):
                     return []
                 raise
-        rows = cur.fetchall()
         logger.debug("FTS search: %d results for query=%r", len(rows), query)
 
         results: list[FTSResult] = []

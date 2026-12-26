@@ -243,3 +243,44 @@ def test_a_closed_index_refuses_every_thread(index: FTSIndex) -> None:
     with pytest.raises(sqlite3.ProgrammingError):
         _in_thread(index.list_notes)
     index.close()  # a second close does nothing
+
+
+def test_searches_take_turns_and_other_reads_do_not_wait(tmp_path: Path) -> None:
+    index = FTSIndex(tmp_path / "index.db")
+    index.upsert_note(_note("a.md"))
+    running, most, lock = 0, 0, threading.Lock()
+    searching, go_on = threading.Event(), threading.Event()
+
+    def slow_open(conn: sqlite3.Connection) -> None:
+        def wait() -> int:
+            nonlocal running, most
+            with lock:
+                running += 1
+                most = max(most, running)
+            searching.set()
+            go_on.wait(WAIT_S)
+            with lock:
+                running -= 1
+            return 1
+
+        conn.create_function("wait", 0, wait)
+
+    def search() -> int:
+        slow_open(index._conn)  # type: ignore[arg-type]
+        return len(index._search_rows("SELECT wait()", []))
+
+    with ThreadPoolExecutor(5) as pool:
+        searches = [pool.submit(search) for _ in range(4)]
+        assert searching.wait(WAIT_S)
+        assert len(pool.submit(index.list_notes).result(timeout=WAIT_S)) == 1
+        go_on.set()
+        assert [s.result(timeout=WAIT_S) for s in searches] == [1] * 4
+    assert most == 1
+    index.close()
+
+
+def test_a_search_that_fails_gives_up_its_turn(index: FTSIndex) -> None:
+    index.upsert_note(_note("a.md"))
+    with pytest.raises(sqlite3.OperationalError):
+        index._search_rows("SELECT nothing FROM nowhere", [])
+    assert len(_in_thread(lambda: index.search("kestrel"))) == 1  # type: ignore[arg-type]

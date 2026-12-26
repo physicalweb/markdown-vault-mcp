@@ -432,7 +432,8 @@ thread has ended, so a read sees the last commit and never another thread's
 half-made write. Two threads sharing one connection could fail a read ("bad
 parameter or other API misuse"), report an indexed note as not found, or
 return the wrong rows with no error. An in-memory index has one connection, by
-nature; its queries and transactions take turns on it.
+nature; its queries and transactions take turns on it.  Full-text searches take
+turns too, in either: overlapping on several cores, they slow each other down.
 
 **Deferred operations** (issue #175): both embedding re-computation and the
 `on_write` callback (git commit) are deferred to background threads so write
