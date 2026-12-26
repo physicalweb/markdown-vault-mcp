@@ -63,14 +63,13 @@ def _session_idle_timeout_s() -> float | None:
 def apply_session_idle_timeout(app: Any, seconds: float | None) -> None:
     """Make the app's MCP session manager close sessions idle for ``seconds``.
 
-    FastMCP creates the session manager inside the app's lifespan, so the
-    lifespan is wrapped and the setting applied once it exists, before the
-    first request is served.  Raises at startup if the manager is not found,
-    rather than serving without the limit.
+    Closed sessions are dropped too (:func:`_drop_closed_sessions`), also when
+    ``seconds`` is ``None``, which turns only the idle limit off.  FastMCP
+    creates the session manager inside the app's lifespan, so the lifespan is
+    wrapped and both applied once it exists, before the first request is
+    served.  Raises at startup if the manager is not found, rather than
+    serving without them.
     """
-    if seconds is None:
-        logger.info("session idle timeout: off")
-        return
     inner = app.router.lifespan_context
 
     @asynccontextmanager
@@ -93,10 +92,38 @@ def apply_session_idle_timeout(app: Any, seconds: float | None) -> None:
                 )
             for manager in managers:
                 manager.session_idle_timeout = seconds
-            logger.info("session idle timeout: %ss", seconds)
+                _drop_closed_sessions(manager)
+            logger.info(
+                "session idle timeout: %s", "off" if seconds is None else f"{seconds}s"
+            )
             yield state
 
     app.router.lifespan_context = lifespan
+
+
+def _drop_closed_sessions(manager: Any) -> None:
+    """Make *manager* forget a session as soon as its client closes it.
+
+    A DELETE terminates the transport but leaves it in the SDK's table: the
+    clean-up in ``run_server`` skips a transport already terminated, and the
+    idle one runs only for a session that timed out.  So each properly closed
+    session was held for the life of the process (AGO-1141).  mcp 1.30.0
+    drops it itself, so this can go once the lock file takes that release.  A
+    call on a dropped session still answers 404, now from the table's miss.
+    """
+    handle = manager.handle_request
+
+    async def handle_request(scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await handle(scope, receive, send)
+        finally:
+            if scope.get("method") == "DELETE":
+                sessions = manager._server_instances
+                for sid in [s for s, t in sessions.items() if t.is_terminated]:
+                    sessions.pop(sid, None)
+                    manager._session_owners.pop(sid, None)
+
+    manager.handle_request = handle_request
 
 
 def _build_collection(args: argparse.Namespace) -> Collection:
