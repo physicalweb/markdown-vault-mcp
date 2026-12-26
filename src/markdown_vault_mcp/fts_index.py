@@ -6,6 +6,7 @@ import datetime
 import json
 import logging
 import sqlite3
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -15,7 +16,8 @@ from markdown_vault_mcp.types import FTSResult, ParsedNote
 from markdown_vault_mcp.utils import missing_path_hint
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator, Sequence
+    from types import TracebackType
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +187,22 @@ def _as_plain_terms(query: str) -> str:
     return " ".join(f'"{w}"' for w in words if any(ch.isalnum() for ch in w))
 
 
+def _connect(db_path: Path | str) -> sqlite3.Connection:
+    """Open a connection to an index whose schema is already in place.
+
+    ``foreign_keys`` is a setting of the connection, not of the file: without
+    it a delete made here would leave the document's sections behind.  A
+    writer that meets another writer waits up to 5 s (``sqlite3``'s default
+    ``timeout``).
+    """
+    # The owner's thread is what keeps two threads off one connection;
+    # check_same_thread would also stop close() from closing the others'.
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
 def _open_connection(db_path: Path | str) -> sqlite3.Connection:
     """Open an SQLite connection with required pragmas and schema applied.
 
@@ -281,6 +299,128 @@ def _open_connection(db_path: Path | str) -> sqlite3.Connection:
     return conn
 
 
+class _PerThreadConnections:
+    """One SQLite connection per thread, to an index file (AGO-1313).
+
+    Two threads on one connection can take each other's statement: a read
+    then fails ("bad parameter or other API misuse"), finds nothing, or
+    returns another read's rows.  With one each, a read sees the last commit
+    whatever another thread is writing (WAL).
+
+    A thread's connection is opened at its first use, and closed once the
+    thread has ended and another thread opens one, so short-lived threads do
+    not pile up open files.
+    """
+
+    def __init__(self, db_path: Path | str) -> None:
+        self._db_path = db_path
+        self._local = threading.local()
+        self._lock = threading.Lock()  # guards _open and _closed
+        self._closed = False
+        # The first connection also makes the schema and turns WAL on.
+        first = _open_connection(db_path)
+        self._local.conn = first
+        self._open = [(threading.current_thread(), first)]
+
+    def get(self) -> sqlite3.Connection:
+        """Return the calling thread's connection.
+
+        Raises:
+            sqlite3.ProgrammingError: If :meth:`close` was called.  A thread
+                that already had a connection gets it back closed, and its
+                first use raises the same.
+        """
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
+        with self._lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError("Cannot operate on a closed index.")
+            # Ask each thread once: one that ends between two asks would be
+            # dropped here without being closed.
+            in_use = []
+            for thread, old in self._open:
+                if thread.is_alive():
+                    in_use.append((thread, old))
+                else:
+                    old.close()
+            self._open = in_use
+            conn = _connect(self._db_path)
+            self._open.append((threading.current_thread(), conn))
+            self._local.conn = conn
+        return conn
+
+    def close(self) -> None:
+        """Close every thread's connection."""
+        with self._lock:
+            self._closed = True
+            for _, conn in self._open:
+                conn.close()
+            self._open = []
+
+
+class _Rows:
+    """The rows of a finished query, read the way a cursor is read."""
+
+    def __init__(self, rows: list[sqlite3.Row]) -> None:
+        self._rows = iter(rows)
+
+    def __iter__(self) -> Iterator[sqlite3.Row]:
+        return self._rows
+
+    def fetchone(self) -> sqlite3.Row | None:
+        return next(self._rows, None)
+
+    def fetchall(self) -> list[sqlite3.Row]:
+        return list(self._rows)
+
+
+class _OneAtATime:
+    """The one connection an in-memory index has, used by one thread at a time.
+
+    A second connection to ``":memory:"`` is a second, empty database, and
+    SQLite's shared cache, which would join them, refuses a read during a
+    write ("database table is locked") instead of waiting.  So a query holds
+    the lock until its rows are fetched, and a ``with`` block holds it until
+    its transaction ends.
+    """
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+        self._lock = threading.RLock()
+
+    def execute(self, sql: str, params: Sequence[object] = ()) -> _Rows:
+        with self._lock:
+            return _Rows(self._conn.execute(sql, params).fetchall())
+
+    def executemany(self, sql: str, params: Iterable[Sequence[object]]) -> None:
+        with self._lock:
+            self._conn.executemany(sql, params)
+
+    def cursor(self) -> sqlite3.Cursor:
+        """Return a real cursor: only for use inside a ``with`` block."""
+        return self._conn.cursor()
+
+    def __enter__(self) -> _OneAtATime:
+        self._lock.acquire()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        try:
+            self._conn.__exit__(exc_type, exc, tb)  # commit, or roll back
+        finally:
+            self._lock.release()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+
 class FTSIndex:
     """SQLite FTS5 index providing BM25 search and tag filtering.
 
@@ -294,6 +434,9 @@ class FTSIndex:
     values produce one row per item (deduplicated per document).  Complex
     types (nested dicts, objects) are stored in the raw JSON blob only and
     are not indexed.
+
+    Every method but :meth:`close` may be called from any thread, at the same
+    time as any other.  Close it once nothing else is using it.
 
     Args:
         db_path: Path to the SQLite database file.  Pass ``":memory:"`` (the
@@ -310,11 +453,22 @@ class FTSIndex:
     ) -> None:
         self._db_path = db_path
         self._indexed_fields: list[str] = indexed_frontmatter_fields or []
-        self._conn = _open_connection(db_path)
+        self._connections: _PerThreadConnections | _OneAtATime = (
+            _OneAtATime(_open_connection(db_path))
+            if str(db_path) == ":memory:"
+            else _PerThreadConnections(db_path)
+        )
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    @property
+    def _conn(self) -> sqlite3.Connection | _OneAtATime:
+        """The connection the calling thread may use: never keep it for another."""
+        if isinstance(self._connections, _OneAtATime):
+            return self._connections
+        return self._connections.get()
 
     def _insert_document(
         self,
@@ -1580,9 +1734,9 @@ class FTSIndex:
         return [row["heading"] for row in rows]
 
     def close(self) -> None:
-        """Close the underlying database connection.
+        """Close the database, on whichever thread it was used.
 
         After calling this method, the index must not be used.
         """
-        self._conn.close()
+        self._connections.close()
         logger.debug("FTSIndex closed (db_path=%s)", self._db_path)

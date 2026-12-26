@@ -414,9 +414,11 @@ class TestSearch:
         # Replace the real connection with a mock that raises a non-FTS5 DB error.
         mock_conn = MagicMock()
         mock_conn.execute.side_effect = sqlite3.OperationalError("database is locked")
-        idx._conn = mock_conn
 
-        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+        with (
+            patch.object(FTSIndex, "_conn", mock_conn),
+            pytest.raises(sqlite3.OperationalError, match="database is locked"),
+        ):
             idx.search("hello")
 
     def test_search_returns_start_line(self) -> None:

@@ -558,7 +558,7 @@ class TestGraphNeighborhoodMaxNodes:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Inner semantic-cap fires when expansion fills the cap mid-iteration (PR #478)."""
-        from .conftest import MockEmbeddingProvider
+        from .conftest import MockEmbeddingProvider, wait_for_embeddings
 
         # Vault forces the *inner* cap branch in _vault_graph_neighborhood:
         # BFS from center returns {center, B} = 2 nodes (below cap=4).
@@ -593,6 +593,7 @@ class TestGraphNeighborhoodMaxNodes:
         ):
             server = make_server()
             async with Client(server) as client:
+                await wait_for_embeddings(client)
                 result = await client.call_tool(
                     _hashed("vault_graph_neighborhood"),
                     {
