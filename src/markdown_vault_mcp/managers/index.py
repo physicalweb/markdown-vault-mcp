@@ -26,6 +26,7 @@ from markdown_vault_mcp.scanner import parse_note, scan_directory
 from markdown_vault_mcp.types import IndexStats, ParsedNote, ReindexResult
 from markdown_vault_mcp.utils import is_path_excluded
 from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_vault_file
+from markdown_vault_mcp.utils.memory import release_free_memory, releases_free_memory
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -401,6 +402,7 @@ class IndexManager:
     # Index building
     # ------------------------------------------------------------------
 
+    @releases_free_memory
     def build_index(self, *, force: bool = False) -> IndexStats:
         """Scan source_dir and build the FTS index.
 
@@ -519,6 +521,7 @@ class IndexManager:
     # Incremental reindex
     # ------------------------------------------------------------------
 
+    @releases_free_memory
     def reindex(self) -> ReindexResult:
         """Incrementally update the index based on file changes.
 
@@ -728,6 +731,7 @@ class IndexManager:
     # Embeddings
     # ------------------------------------------------------------------
 
+    @releases_free_memory
     def build_embeddings(self, *, force: bool = False) -> int:
         """Build the vector index from all chunks currently in the FTS index.
 
@@ -1194,6 +1198,7 @@ class IndexManager:
                 logger.exception("startup build: the flush after the swap failed")
             return
 
+    @releases_free_memory
     def _startup_build_once(self) -> int:
         """Reconcile or build an index of its own, then swap it in.
 
@@ -1395,6 +1400,15 @@ class IndexManager:
             self._embedding_flush_timer.start()
 
     def flush_dirty_embeddings(self) -> None:
+        """Re-embed all dirty documents, then return the memory that freed.
+
+        Nothing is trimmed when nothing was dirty: every semantic search
+        flushes first.
+        """
+        if self._flush_dirty_embeddings():
+            release_free_memory()
+
+    def _flush_dirty_embeddings(self) -> bool:
         """Re-embed all dirty documents and save the vector index once.
 
         Called by the periodic timer, before semantic search, and on close.
@@ -1408,9 +1422,12 @@ class IndexManager:
            the (potentially slow) embedding provider.
         2. **Inside** ``_write_lock``: apply the fast numpy mutations
            (delete old rows, append pre-computed vectors, save).
+
+        Returns:
+            Whether there was anything to flush.
         """
         if self._embeddings_path is None or self._embedding_provider is None:
-            return
+            return False
 
         with self._embedding_flush_lock:
             if self._embedding_flush_timer is not None:
@@ -1420,10 +1437,10 @@ class IndexManager:
             # While the startup build runs there is no live index: keep the
             # dirty paths for the flush after its swap (AGO-932).
             if self.semantic_unavailable_reason() is not None:
-                return
+                return False
 
             if not self._dirty_embeddings:
-                return
+                return False
             paths = self._dirty_embeddings.copy()
             self._dirty_embeddings.clear()
 
@@ -1486,6 +1503,7 @@ class IndexManager:
 
             self._persist_or_log(vectors)
             logger.debug("Flushed deferred embeddings for %d paths", len(paths))
+        return True
 
     def cancel_flush_timer(self) -> None:
         """Cancel any pending flush timer without flushing.
