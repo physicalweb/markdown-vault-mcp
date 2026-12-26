@@ -1747,7 +1747,10 @@ class FTSIndex:
     def close(self) -> None:
         """Close the database, on whichever thread it was used.
 
-        After calling this method, the index must not be used.
+        A search that is running finishes first: closing its connection under
+        it can crash the process.  After calling this method, the index must
+        not be used.
         """
-        self._connections.close()
+        with self._search_turn:
+            self._connections.close()
         logger.debug("FTSIndex closed (db_path=%s)", self._db_path)

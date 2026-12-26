@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
@@ -284,3 +285,42 @@ def test_a_search_that_fails_gives_up_its_turn(index: FTSIndex) -> None:
     with pytest.raises(sqlite3.OperationalError):
         index._search_rows("SELECT nothing FROM nowhere", [])
     assert len(_in_thread(lambda: index.search("kestrel"))) == 1  # type: ignore[arg-type]
+
+
+def test_close_waits_for_the_search_that_is_running(index: FTSIndex) -> None:
+    """Closing a connection under its running search can crash the process."""
+    real = index._connections
+    events: list[str] = []
+    searching, closing = threading.Event(), threading.Event()
+
+    class SlowSearch:
+        """Stands in for the connections, so a failure here is not a crash."""
+
+        def get(self) -> SlowSearch:
+            return self
+
+        def execute(self, *_: object) -> SlowSearch:
+            searching.set()
+            closing.wait(WAIT_S)
+            time.sleep(0.2)  # time for a close that does not wait to get in
+            events.append("search done")
+            return self
+
+        def fetchall(self) -> list[sqlite3.Row]:
+            return []
+
+        def close(self) -> None:
+            events.append("closed")
+
+    def close() -> None:
+        closing.set()
+        index.close()
+
+    index._connections = SlowSearch()  # type: ignore[assignment]
+    with ThreadPoolExecutor(2) as pool:
+        search = pool.submit(index._search_rows, "SELECT 1", [])
+        assert searching.wait(WAIT_S)
+        pool.submit(close).result(timeout=WAIT_S)
+        search.result(timeout=WAIT_S)
+    index._connections = real
+    assert events == ["search done", "closed"]
