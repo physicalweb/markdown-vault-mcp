@@ -253,7 +253,7 @@ The server-side refresh architecture (FastMCP's `OAuthProxy.exchange_refresh_tok
 
 ### What works today
 
-**Remote auth mode** (`AUTH_MODE=remote` or auto-detected) avoids the double-validation problem entirely. The server validates tokens locally via JWKS — it never stores or re-validates upstream tokens. This is the recommended mode for new deployments.
+**Remote auth mode** (`AUTH_MODE=remote` or auto-detected) avoids the double-validation problem entirely. The server validates tokens locally via JWKS — it never stores or re-validates upstream tokens. This is the recommended mode for new deployments. Its resource metadata advertises `offline_access`, so a client that supports refresh knows to ask for it; see [Advertised scopes](../deployment/oidc.md#advertised-scopes).
 
 **Bearer token auth** is unaffected by all of the above. If your deployment allows it (e.g., Claude Code with env vars, or API clients), bearer tokens are the simplest and most reliable option.
 

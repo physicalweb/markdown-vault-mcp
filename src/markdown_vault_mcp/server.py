@@ -45,6 +45,7 @@ from markdown_vault_mcp.uploads import (
     _vault_upload_receiver,
 )
 
+from ._advertised_scopes import advertise_scopes
 from ._icons import _SERVER_ICON
 from ._server_apps import register_apps
 from ._server_deps import make_collection_lifespan
@@ -153,7 +154,8 @@ def make_server(transport: str = "stdio") -> FastMCP:
     else:
         instructions = _build_default_instructions(read_only=is_read_only)
 
-    auth = build_auth(config.server)
+    # Fork-only (AGO-1324): advertise offline_access; required scopes are unchanged.
+    auth = advertise_scopes(build_auth(config.server))
     # Fork-only (AGO-1252): a valid token is not enough; its subject must be listed.
     restrict_oidc_subjects(auth, config.oidc_allowed_subjects)
     # build_auth returns None only for mode="none" or precondition-miss inside an

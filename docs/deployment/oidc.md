@@ -26,6 +26,12 @@ Optional: `OIDC_AUDIENCE`, `OIDC_REQUIRED_SCOPES` (same as OIDCProxy mode).
 
 No `CLIENT_ID` or `CLIENT_SECRET` needed — tokens are validated locally via JWKS.
 
+### Advertised scopes
+
+In remote mode the protected resource metadata (`/.well-known/oauth-protected-resource/mcp`) lists `openid`, `email`, `profile` and `offline_access` in `scopes_supported`, plus any `OIDC_REQUIRED_SCOPES`. This tells a client it may ask for a refresh token, so the user need not sign in again each time the access token expires. The provider must also allow refresh tokens for this API and accept these scopes (in Auth0, "Allow Offline Access" on the API).
+
+Advertised is not required: a token needs only the scopes in `OIDC_REQUIRED_SCOPES`, and the static bearer token needs none.
+
 ## OIDCProxy Required Variables
 
 | Variable | Description |
