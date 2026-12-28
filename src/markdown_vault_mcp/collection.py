@@ -14,6 +14,7 @@ import logging
 import queue
 import re
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from markdown_vault_mcp.fts_index import FTSIndex
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
 
     from markdown_vault_mcp.git import GitWriteStrategy
     from markdown_vault_mcp.providers import EmbeddingProvider
+    from markdown_vault_mcp.source_names import SourceNames
     from markdown_vault_mcp.vector_index import VectorIndex
 
 logger = logging.getLogger(__name__)
@@ -1160,6 +1162,53 @@ class Collection:
             if count is not None:
                 found["writes_since"] = {"count": count, "path": program_path}
         return found
+
+    def notes_naming(
+        self,
+        *,
+        author_email: str,
+        open_path: str | None,
+        names: SourceNames,
+        quote_chars: int,
+        as_of: str | None = None,
+        time_limit_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Say which of one author's notes in ``docs/`` name a source (Agora Plan 502).
+
+        Reads the notes and their git history, not the index.  See
+        :mod:`markdown_vault_mcp.notes_naming` for whose a passage is and
+        since when.
+
+        Args:
+            author_email: Whose notes; no one else's passage is counted,
+                dated or quoted.
+            open_path: The shelf file being opened (under
+                ``docs/reference/``), whose names are worked out here; or
+                ``None``.
+            names: The names the caller worked out (a web page's).
+            quote_chars: The most characters a quoted passage may take.
+            as_of: The moment (ISO 8601) the notes are read and dated as of;
+                now when ``None``.
+            time_limit_s: Where to stop with what is dated by then; the
+                module's own limit when ``None``.
+
+        Returns:
+            ``of``, ``count``, ``partial``, ``matched``, ``oldest``, ``latest`` and
+            ``git``, as the tool returns them.
+        """
+        from markdown_vault_mcp import notes_naming as nn
+
+        limit = nn.TIME_LIMIT_S if time_limit_s is None else time_limit_s
+        return nn.answer(
+            self._git_strategy,
+            self._source_dir,
+            open_path,
+            names,
+            author_email,
+            quote_chars,
+            time.monotonic() + limit,
+            as_of,
+        )
 
     def get_diff(
         self,

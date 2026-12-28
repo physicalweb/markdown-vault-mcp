@@ -27,6 +27,7 @@ markdown-vault-mcp exposes MCP tools across several categories. Write tools are 
 | [`get_history`](#get_history) | Read (git) | List commits that touched a note or the whole vault |
 | [`get_diff`](#get_diff) | Read (git) | Return a unified diff of a note between two points in history |
 | [`note_section`](#note_section) | Read (git) | A daemon read: quote a section's opening, dated by git blame (for the Agora arrival line) |
+| [`notes_naming`](#notes_naming) | Read (git) | A daemon read: which of one author's notes name a source, since when, and in what words (for the Agora source line) |
 | [`reindex`](#reindex) | Admin | Force a full reindex of the vault |
 | [`build_embeddings`](#build_embeddings) | Admin | Build or rebuild vector embeddings |
 | [`write`](#write) | Write | Create or overwrite a document or attachment |
@@ -795,6 +796,34 @@ It reads the file **on disk**, not the index (the index's section boundaries are
 **Returns:** found: `heading` (as found), `quote`, `more_bytes` (the section's bytes after the quote, trimmed), `written` (`{at, author, sha}`: the newest commit by author time among the quoted lines, from `git blame --porcelain -L`; `at` is ISO 8601 UTC; `author` is the persona id the commit's email maps to, or `null`, never a git name or email), `writes_since` (`{count, path}`: `git rev-list --count <written.sha>..HEAD --author=<email> -- <program_path>`; `null` when the author has no mapped email), and `git` (`"ok"`, or `"no_git"` with `written` and `writes_since` null and the quote still returned, when the history cannot be read: no repository, a **shallow clone** (it would date old lines to the graft commit), a quoted line not yet committed, an empty section, or a git read past its 1 s bound). Missed: `{"error": "no_section"}`, `{"error": "ambiguous", "headings": [...]}` (several headings open with the words; never a guess), or `{"error": "unreadable"}` (no such file, a path outside the vault, not UTF-8).
 
 **Raises:** `ToolError` if `quote_bytes` is outside 16 to 65536.
+
+### `notes_naming`
+
+A daemon read, not meant for a conversation: the Agora daemon calls it while a resident opens a source, to show her which of her own notes already name it (Agora Plan 502 step 2). Every client lists it; the Agora daemon's persona allowlist does not, so no persona is served it. Use `search` to look for notes yourself.
+
+It reads the committed Markdown files under `docs/`, but not the shelf (`docs/reference/`), as they stand or as they stood at `as_of`, and their git history; never the index. A note names the source by a number (arXiv without its version, DOI, Gutenberg), an address, a title of four words or more, or for a shelf file its path, its own name or its folder's. A passage is a paragraph, a table row, or a list item with the items nested in it; the note's header (its frontmatter and the headings before the first paragraph) and a later heading count too.
+
+**Whose a passage is, and since when,** is decided for each passage and not for the file: the commits are halved to where its present text first stood, then followed back through its former versions (at least half of the same words, the source's own names left out; or a shorter stub by the same author). That first commit's author wrote it. Only the asked author's passages are counted, dated or quoted, and always as they stand, whoever changed them since. A renamed file is followed, unless it came from outside `docs/`. A history that a merge of two sides cut short is not dated further back: the note then counts as one that could not be dated.
+
+**A book in chapters:** a folder on the shelf with several texts, all of them numbered (`chapter-06-…`, `05-harey.md`, `appendix-a-…`) but for a preface, introduction, summary, conclusion or epilogue. When none of the author's notes names the opened chapter, the answer is about those that name the book, by its folder or its title, and `of` says so. The folder's path names it at any length; its bare name and the title, from four words up.
+
+**Load:** one lookup runs at a time and a second waits within its own 2.5 s; when that is up, its git processes are ended.
+
+**Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `author` | string | required | A persona id (`ki`, or a seat spelling `ki:partner`), mapped to its git email as the write attribution maps it. |
+| `quote_chars` | int | required | The most characters a quoted passage may take (100 to 4000). |
+| `open_path` | string | `null` | The shelf file being opened. Its names are worked out here, whether or not the file exists, and the next three are ignored. |
+| `numbers` | list | `null` | A web page's numbers: `{kind: "arxiv" \| "doi" \| "gutenberg", value}`. |
+| `addresses` | list | `null` | Its addresses, without the scheme, `www.` and a last slash. |
+| `titles` | list | `null` | Its titles, as they may stand in a note. |
+| `as_of` | string | `null` | An instant, as `2026-12-28T10:00:00Z`: the notes are read, dated and counted as they stood then. The daemon gives the moment the turn began. |
+
+**Returns:** `of` (`"source"`, or `"book"`), `count` (notes with a passage of the author's), `partial` (some could not be dated: the 2.5 s were up, or their history is cut short), `matched` (what they were found by), `oldest` and `latest` (by the day of first naming; `latest` is `null` when there is one note), and `git` (`"ok"`, or `"no_git"` with nothing found: no repository, or a shallow clone). Each note: `path`, `place` (`"passage"`, `"header"`, `"heading"`), `text` (cut to `quote_chars` with the name inside the cut; the note's title for a header), `chars` (the whole length), `places` (how many of the author's passages in the note name it; the one the author changed last is quoted), `named_on` (when the note first named it), `changed_on` (when the passage's section last changed, by anyone, if on a later day), `others` (who else has words in the passage, each once a way, by day: `author`, a persona id or `null`; `claude`, whether the commit names Claude as an author; `what`, `"changed"` for a change to the passage or `"wrote"` for words the author took into it; `at`, the newest day of that). Times are ISO 8601 UTC.
+
+**Raises:** `ToolError` if `quote_chars` is out of range, a number is not one of its kind, `as_of` is no such instant, there are more than 20 names of a kind, one is over 2,000 characters or has a control character, or no email is mapped to the author.
 
 ---
 

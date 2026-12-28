@@ -11,10 +11,12 @@ import contextlib
 import datetime
 import logging
 import os
+import re
 import stat
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Literal
@@ -23,6 +25,8 @@ import frontmatter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from markdown_vault_mcp.notes_naming import NoteCommit
 
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.types import BlameCommit, CommitDiff, HistoryEntry
@@ -84,6 +88,9 @@ NOTE_GIT_TIMEOUT_S = 1.0
 # get_recent's git read (the last commit of each listed file): one bounded walk,
 # killed here, after which the files not yet seen answer None.
 LAST_COMMIT_TIMEOUT_S = 2.0
+
+# A fresh clone's commit graph: seconds for tens of thousands of commits.
+COMMIT_GRAPH_TIMEOUT_S = 60.0
 
 
 def _nul_tokens(stream: IO[str]) -> Iterator[str]:
@@ -532,6 +539,7 @@ class GitWriteStrategy:
                 ) from exc
             finally:
                 self._cleanup_git_env(env)
+            self._write_commit_graph(path)
 
         git_root = _find_git_root(path)
         if git_root is None:
@@ -551,6 +559,33 @@ class GitWriteStrategy:
         self._git_root = git_root
         self._git_root_checked = True
         self._check_remote_protocol(git_root)
+
+    @staticmethod
+    def _write_commit_graph(git_root: Path) -> None:
+        """Write a fresh clone's commit graph, with the paths each commit changed.
+
+        A history of one file is then read without opening every commit
+        (``note_commits``).  Only a help: a clone without one, or with
+        commits since, answers the same.
+        """
+        try:
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(git_root),
+                    "commit-graph",
+                    "write",
+                    "--reachable",
+                    "--changed-paths",
+                    "--no-progress",
+                ],
+                capture_output=True,
+                check=True,
+                timeout=COMMIT_GRAPH_TIMEOUT_S,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.warning("Git: no commit graph written: %s", type(exc).__name__)
 
     def _check_remote_protocol(self, git_root: Path) -> None:
         """Raise ConfigurationError if origin uses SSH while token auth is enabled."""
@@ -2518,6 +2553,294 @@ class GitWriteStrategy:
             return int(out.strip())
         except ValueError:
             return None
+
+    # ------------------------------------------------------------------
+    # notes_naming's git half (Agora Plan 502): the notes that may name a
+    # source, their commits, and their text at one.  Local and read-only.
+    # ------------------------------------------------------------------
+
+    def _read_until(self, git_root: Path, deadline: float, *args: str) -> str | None:
+        """Run a local, read-only git command up to *deadline* (``time.monotonic``).
+
+        Returns:
+            Its stdout; ``None`` when it fails.  ``git grep`` that finds
+            nothing (it exits 1) has the empty one.
+
+        Raises:
+            TimeoutError: If the deadline is past, or passes while it runs.
+        """
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(git_root), *args],
+                capture_output=True,
+                text=True,
+                timeout=left,
+            )
+        except subprocess.TimeoutExpired:
+            raise TimeoutError from None
+        except (OSError, ValueError):
+            return None
+        if args[0] == "grep" and result.returncode == 1:
+            return ""
+        return result.stdout if result.returncode == 0 else None
+
+    def note_root(self, repo_path: Path, deadline: float) -> Path | None:
+        """Return the root of the repository holding *repo_path*, or ``None`` when its history can't date a line.
+
+        That is: no repository, or a shallow clone, which would date every
+        old line to its graft.
+        """
+        root = self._ensure_git_root(repo_path)
+        if root is None:
+            return None
+        shallow = self._read_until(
+            root, deadline, "rev-parse", "--is-shallow-repository"
+        )
+        return root if shallow is not None and shallow.strip() == "false" else None
+
+    def head_at(self, git_root: Path, instant: str | None, deadline: float) -> str:
+        """Return the commit this clone stood at when *instant* (ISO 8601) began; HEAD when it is ``None``.
+
+        By the clone's own log of its head, so that what a pull brought in
+        later, or a rebase wrote anew, is not taken for older than it is.  A
+        clone younger than *instant* has no such log: then by commit date.
+
+        Raises:
+            RuntimeError: If git can't say.
+        """
+        starts = ["HEAD"] if instant is None else [f"HEAD@{{{instant}}}", "HEAD"]
+        until = [] if instant is None else [f"--before={instant}"]
+        for start in starts:
+            out = self._read_until(git_root, deadline, "rev-list", "-1", *until, start)
+            if out is not None:
+                return out.strip()
+        raise RuntimeError("git rev-list failed")
+
+    def notes_with(
+        self,
+        git_root: Path,
+        terms: list[tuple[str, ...]],
+        folder: str,
+        without: str,
+        at: str,
+        deadline: float,
+    ) -> list[str]:
+        """Return the Markdown files under *folder*, but not under *without*, that may have held all of any one of *terms* at the commit *at*.
+
+        One ``git grep`` over the files on disk (fixed strings, in any case)
+        for one word of each term; the rest of a term is looked for in the
+        files it finds.  A file changed since *at* is always among them.
+
+        Raises:
+            RuntimeError: If git fails, which must not read as "no note".
+        """
+        spec = ("--", f":(glob){folder}/**/*.md", f":(exclude){without}")
+        wanted = [t for t in terms if t]
+        found: set[str] = set()
+        if wanted:
+            words = dict.fromkeys(max(t, key=len) for t in wanted)
+            out = self._read_until(
+                git_root,
+                deadline,
+                "grep",
+                "-lzIiF",
+                *(a for w in words for a in ("-e", w)),
+                *spec,
+            )
+            if out is None:
+                raise RuntimeError("git grep failed")
+            low = [tuple(w.lower().encode() for w in t) for t in wanted]
+            for path in filter(None, out.split("\0")):
+                try:
+                    text = (git_root / path).read_bytes()
+                except OSError:
+                    continue
+                # Lowercased as text: an accented capital is no ASCII byte.
+                held = text.decode("utf-8", errors="replace").lower().encode()
+                if any(all(w in held for w in t) for t in low):
+                    found.add(path)
+            changed = self._read_until(
+                git_root,
+                deadline,
+                "diff",
+                "-z",
+                "--no-ext-diff",
+                "--name-only",
+                "--no-renames",
+                at,
+                "HEAD",
+                *spec,
+            )
+            if changed is None:
+                raise RuntimeError("git diff failed")
+            found.update(filter(None, changed.split("\0")))
+        return sorted(found)
+
+    def note_commits(
+        self, git_root: Path, blobs: dict[str, str], at: str, deadline: float
+    ) -> dict[str, tuple[list[NoteCommit], bool]]:
+        """Return the versions of each note, newest first, and whether its line of versions breaks off.
+
+        *blobs* has each path's blob at the commit *at*.  One walk of the
+        history gives every commit that changed one of them, with the blob
+        it replaced; from the note's blob the line goes back from each to
+        the commit that made the one before.  So two branches are never
+        taken for one line.  It breaks off where no single commit made the
+        blob before, that is at a merge of two versions, and at a rename from
+        outside the notes: what stood there already is of unknown origin.
+        A file that a commit added is looked for under another name in that
+        commit, and followed.
+        """
+        from markdown_vault_mcp.notes_naming import NOTES_DIR, SHELF_DIR, NoteCommit
+
+        none = "0" * 40
+        graph = (git_root / ".git/objects/info/commit-graph").exists()
+
+        def walk(
+            start: str, wanted: list[str]
+        ) -> dict[str, list[tuple[NoteCommit, str]]]:
+            # With a commit graph git skips most commits, but only for a single path.
+            if len(wanted) > 1 and graph:
+                return {p: walk(start, [p])[p] for p in wanted}
+            out = self._read_until(
+                git_root,
+                deadline,
+                "--literal-pathspecs",
+                "log",
+                "-z",
+                "--no-merges",
+                "--no-renames",
+                "--raw",
+                "--no-abbrev",
+                "--format=%x1e%H%x1f%at%x1f%ae%x1f%an%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)",
+                start,
+                "--",
+                *wanted,
+            )
+            if out is None:
+                raise RuntimeError("git log failed")
+            changes: dict[str, list[tuple[NoteCommit, str]]] = {p: [] for p in wanted}
+            head = ("", 0, "", False)
+            was = now = ""
+            for token in out.split("\0"):
+                line = token.lstrip("\n")
+                if line.startswith("\x1e"):
+                    sha, when, email, name, with_ = line[1:].split("\x1f", 4)
+                    by_claude = bool(re.match(r"(?:CC|Claude)\b", name)) or bool(
+                        re.search(r"(?:^|,)\s*Claude\b", with_)
+                    )
+                    head = (sha, int(when), email.strip(), by_claude)
+                elif line.startswith(":"):
+                    _, _, was, now, _ = line.split(" ")
+                elif line in changes:
+                    sha, when_, email, by_claude = head
+                    changes[line].append(
+                        (NoteCommit(sha, email, when_, now, by_claude), was)
+                    )
+            return changes
+
+        histories: dict[str, tuple[list[NoteCommit], bool]] = {}
+        for path, changes in walk(at, list(blobs)).items():
+            line: list[NoteCommit] = []
+            name, before = path, blobs[path]
+            while True:
+                rest = iter(changes)
+                for commit, was in rest:
+                    if commit.blob == before:
+                        line.append(commit)
+                        before = was
+                        if was == none:
+                            break
+                if before != none or not line:
+                    break
+                moved = self._read_until(
+                    git_root,
+                    deadline,
+                    "show",
+                    "-z",
+                    "--format=",
+                    "--raw",
+                    "--no-abbrev",
+                    "-M",
+                    "--diff-filter=R",
+                    line[-1].sha,
+                )
+                if moved is None:
+                    raise RuntimeError("git show failed")
+                parts = moved.split("\0")
+                source = next(
+                    (k for k in range(0, len(parts) - 2, 3) if parts[k + 2] == name),
+                    None,
+                )
+                if source is not None:
+                    name, before = parts[source + 1], parts[source].split(" ")[2]
+                    if not name.startswith(f"{NOTES_DIR}/") or name.startswith(
+                        f"{SHELF_DIR}/"
+                    ):
+                        break
+                    changes = walk(f"{line[-1].sha}^", [name])[name]
+                    continue
+                # Not a rename: it may have been taken out before, and put back here.
+                changes = list(rest)
+                if not any(commit.blob == none for commit, _ in changes):
+                    break
+            histories[path] = (line, before != none)
+        return histories
+
+    @contextlib.contextmanager
+    def note_texts(
+        self, git_root: Path, deadline: float
+    ) -> Iterator[Callable[[str], tuple[str, str] | None]]:
+        """Yield a reader of a file in the history, by its blob or as ``<commit>:<path>``: its blob and its text.
+
+        One ``git cat-file --batch``, killed at *deadline*: a read that it
+        cuts short raises ``TimeoutError``, and so does one after it.
+        """
+        proc = subprocess.Popen(
+            ["git", "-C", str(git_root), "cat-file", "--batch"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        stdin, stdout = proc.stdin, proc.stdout
+        end = threading.Timer(max(0.0, deadline - time.monotonic()), proc.kill)
+        end.daemon = True
+        end.start()
+
+        def read(name: str) -> tuple[str, str] | None:
+            if "\n" in name:
+                return None
+            body = b""
+            try:
+                stdin.write(f"{name}\n".encode())
+                stdin.flush()
+                head = stdout.readline().split()
+                # "<blob> blob <size>"; anything else ("… missing") has no body.
+                found = len(head) == 3 and head[1] == b"blob"
+                if found:
+                    body = stdout.read(int(head[2]))
+                    stdout.read(1)
+            except (OSError, ValueError):
+                found = False
+            if time.monotonic() > deadline:
+                raise TimeoutError
+            if not found:
+                return None
+            # As the file on disk is read: with the ends of its lines as "\n".
+            text = body.decode("utf-8", errors="replace")
+            return head[0].decode(), text.replace("\r\n", "\n").replace("\r", "\n")
+
+        try:
+            yield read
+        finally:
+            end.cancel()
+            proc.kill()
+            proc.communicate()
 
     def last_commit_times(
         self, repo_path: Path, paths: list[Path]

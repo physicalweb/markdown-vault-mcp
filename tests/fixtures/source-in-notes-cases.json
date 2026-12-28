@@ -1,0 +1,4166 @@
+{
+ "about": "Plan 502 (AGO-1152): one set of cases for the names of a source and the passages of a note, run by Agora's TypeScript (tests/unit/source-names.test.ts) and by the docs server's Python (its fork, tests/test_notes_naming.py). Every text is invented. Changed here, it is copied to the fork.",
+ "titles": [
+  {
+   "raw": "[2611.01718] Remembering on Purpose: How Agents Use What They Keep | arXiv",
+   "forms": [
+    "Remembering on Purpose: How Agents Use What They Keep"
+   ]
+  },
+  {
+   "raw": "What Is Involved in a Theory of Kites: Notes for Beginners",
+   "forms": [
+    "What Is Involved in a Theory of Kites: Notes for Beginners",
+    "What Is Involved in a Theory of Kites"
+   ]
+  },
+  {
+   "raw": "The slow growth of river stones - PubMed",
+   "forms": [
+    "The slow growth of river stones - PubMed",
+    "The slow growth of river stones"
+   ]
+  },
+  {
+   "raw": "The slow growth of river stones — a reply to its many critics",
+   "forms": [
+    "The slow growth of river stones — a reply to its many critics"
+   ]
+  },
+  {
+   "raw": "Three Word Title",
+   "forms": []
+  },
+  {
+   "raw": "Kites | The Journal of Everything That Flies",
+   "forms": []
+  },
+  {
+   "raw": "A long title that the index has cut sho...",
+   "forms": [
+    "A long title that the index has cut"
+   ]
+  },
+  {
+   "raw": "A long title that the index …",
+   "forms": [
+    "A long title that the index"
+   ]
+  },
+  {
+   "raw": "A title cut early ...",
+   "forms": []
+  },
+  {
+   "raw": "",
+   "forms": []
+  }
+ ],
+ "matches": [
+  {
+   "why": "a version in the note",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "text": "see 2611.01718v1 for it",
+   "kinds": [
+    "arxiv"
+   ]
+  },
+  {
+   "why": "an address in the note, another form of the page",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "text": "(https://arxiv.org/pdf/2611.01718v2.pdf)",
+   "kinds": [
+    "arxiv"
+   ]
+  },
+  {
+   "why": "arXiv's own DOI",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "text": "doi:10.48550/arXiv.2611.01718.",
+   "kinds": [
+    "arxiv"
+   ]
+  },
+  {
+   "why": "a longer number",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "text": "2611.017180 and 12611.01718 and 5.2611.01718",
+   "kinds": []
+  },
+  {
+   "why": "an old arXiv number",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "cs/0112017"
+     }
+    ]
+   },
+   "text": "arxiv.org/abs/cs/0112017v1",
+   "kinds": [
+    "arxiv"
+   ]
+  },
+  {
+   "why": "a DOI, in capitals, with the page's tail",
+   "names": {
+    "numbers": [
+     {
+      "kind": "doi",
+      "value": "10.1234/abc.56"
+     }
+    ]
+   },
+   "text": "https://doi.org/10.1234/ABC.56/full, read",
+   "kinds": [
+    "doi"
+   ]
+  },
+  {
+   "why": "a longer DOI",
+   "names": {
+    "numbers": [
+     {
+      "kind": "doi",
+      "value": "10.1234/abc.5"
+     }
+    ]
+   },
+   "text": "10.1234/abc.56 and 10.1234/abc.5.7 and 10.1234/abc.5-b",
+   "kinds": []
+  },
+  {
+   "why": "a DOI at a sentence's end",
+   "names": {
+    "numbers": [
+     {
+      "kind": "doi",
+      "value": "10.1234/abc.5"
+     }
+    ]
+   },
+   "text": "It is 10.1234/abc.5.",
+   "kinds": [
+    "doi"
+   ]
+  },
+  {
+   "why": "a Gutenberg number beside the word",
+   "names": {
+    "numbers": [
+     {
+      "kind": "gutenberg",
+      "value": "1342"
+     }
+    ]
+   },
+   "text": "Project Gutenberg no. 1342",
+   "kinds": [
+    "gutenberg"
+   ]
+  },
+  {
+   "why": "a Gutenberg address",
+   "names": {
+    "numbers": [
+     {
+      "kind": "gutenberg",
+      "value": "1342"
+     }
+    ]
+   },
+   "text": "https://www.gutenberg.org/files/1342/1342-h/1342-h.htm",
+   "kinds": [
+    "gutenberg"
+   ]
+  },
+  {
+   "why": "a bare number is not a Gutenberg number",
+   "names": {
+    "numbers": [
+     {
+      "kind": "gutenberg",
+      "value": "1342"
+     }
+    ]
+   },
+   "text": "In 1342 it rained.",
+   "kinds": []
+  },
+  {
+   "why": "an address with www, a slash and a fragment",
+   "names": {
+    "addresses": [
+     "example.org/kites/long-tails"
+    ]
+   },
+   "text": "<http://www.example.org/kites/long-tails/#two>",
+   "kinds": [
+    "address"
+   ]
+  },
+  {
+   "why": "a deeper address, a longer one, another host",
+   "names": {
+    "addresses": [
+     "example.org/kites"
+    ]
+   },
+   "text": "example.org/kites/long example.org/kites-2 example.org/kites.html my-example.org/kites",
+   "kinds": []
+  },
+  {
+   "why": "an address whose query names the page",
+   "names": {
+    "addresses": [
+     "example.org/read?id=5"
+    ]
+   },
+   "text": "https://example.org/read?id=55 https://example.org/read",
+   "kinds": []
+  },
+  {
+   "why": "a title over a line's end, other case, no accent, a dash for a colon",
+   "names": {
+    "titles": [
+     "Remembering on Purpose: How Ágents Use What They Keep"
+    ]
+   },
+   "text": "I read *remembering on purpose —\nhow agents use what they keep* today",
+   "kinds": [
+    "title"
+   ]
+  },
+  {
+   "why": "most of a title is not the title",
+   "names": {
+    "titles": [
+     "Remembering on Purpose How Agents Use"
+    ]
+   },
+   "text": "remembering on purpose, agents use it",
+   "kinds": []
+  },
+  {
+   "why": "a shelf file's path, in a link with its spaces encoded",
+   "names": {
+    "paths": [
+     "reference/Kites & Strings - Ada Vane/chapter-06-what-is-involved-in-a-knot"
+    ]
+   },
+   "text": "[ch. 6](../../reference/Kites%20%26%20Strings%20-%20Ada%20Vane/chapter-06-what-is-involved-in-a-knot.md)",
+   "kinds": [
+    "path"
+   ]
+  },
+  {
+   "why": "another file whose name begins the same",
+   "names": {
+    "paths": [
+     "reference/Kites/chapter-06-knot"
+    ]
+   },
+   "text": "docs/reference/Kites/chapter-06-knot-two.md",
+   "kinds": []
+  },
+  {
+   "why": "a file's name as a title is written",
+   "names": {
+    "file_names": [
+     "chapter-06-what-is-involved-in-a-knot"
+    ]
+   },
+   "text": "Chapter 6. What is involved in a knot?",
+   "kinds": [
+    "path"
+   ]
+  },
+  {
+   "why": "surnames never",
+   "names": {
+    "titles": [
+     "A Relational Reading of Paper Kites"
+    ],
+    "file_names": [
+     "Paper Kites Reading - Vane & Orrin"
+    ]
+   },
+   "text": "To read: Vane & Orrin",
+   "kinds": []
+  }
+ ],
+ "passages": [
+  {
+   "why": "a paragraph, whole, with a word two sentences after the name",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "content": "# To read\n\nFirst things.\n\nKeepers, 2611.01718. It is on memory.\nI have not opened it: unread.\n\nLater.\n",
+   "passages": [
+    {
+     "place": "passage",
+     "first": 4,
+     "last": 5,
+     "text": "Keepers, 2611.01718. It is on memory.\nI have not opened it: unread.",
+     "matched": [
+      "arxiv"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "a list item with the items nested in it, and not its neighbours",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "content": "Some text.\n\n- another paper\n- Keepers (2611.01718v1)\n  - what it asks\n\n  - status: unread\n- a third\n",
+   "passages": [
+    {
+     "place": "passage",
+     "first": 3,
+     "last": 6,
+     "text": "- Keepers (2611.01718v1)\n  - what it asks\n\n  - status: unread",
+     "matched": [
+      "arxiv"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "a name in a nested item: that item, without the item around it",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "content": "Text.\n\n1. December\n   - Keepers, 2611.01718\n     and more of it\n   - another\n2. January\n",
+   "passages": [
+    {
+     "place": "passage",
+     "first": 3,
+     "last": 4,
+     "text": "- Keepers, 2611.01718\n  and more of it",
+     "matched": [
+      "arxiv"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "a table row, by itself",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "content": "Text.\n\n| Paper | State |\n|---|---|\n| 2611.01718 | unread |\n| 2611.09999 | read |\n",
+   "passages": [
+    {
+     "place": "passage",
+     "first": 4,
+     "last": 4,
+     "text": "| 2611.01718 | unread |",
+     "matched": [
+      "arxiv"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "the header: frontmatter and the headings before the first paragraph give the title only",
+   "names": {
+    "paths": [
+     "reference/Kites/chapter-06-knot"
+    ]
+   },
+   "content": "---\ntitle: \"Knots, a reading\"\nsource: docs/reference/Kites/chapter-06-knot.md\n---\n\nNow the text.\n",
+   "passages": [
+    {
+     "place": "header",
+     "first": 0,
+     "last": 3,
+     "text": "Knots, a reading",
+     "matched": [
+      "path"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "a heading further down, and a passage under it",
+   "names": {
+    "titles": [
+     "What Is Involved in a Knot"
+    ]
+   },
+   "content": "# Ledger\n\nOpen.\n\n## What is involved in a knot ##\n\nOn *What is involved in a knot*: yes.\n",
+   "passages": [
+    {
+     "place": "heading",
+     "first": 4,
+     "last": 4,
+     "text": "What is involved in a knot",
+     "matched": [
+      "title"
+     ]
+    },
+    {
+     "place": "passage",
+     "first": 6,
+     "last": 6,
+     "text": "On *What is involved in a knot*: yes.",
+     "matched": [
+      "title"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "fenced lines are one passage, and a heading in them is none",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "content": "Text.\n\n```\n# 2611.01718\n\nmore\n```\n\nEnd.\n",
+   "passages": [
+    {
+     "place": "passage",
+     "first": 2,
+     "last": 6,
+     "text": "```\n# 2611.01718\n\nmore\n```",
+     "matched": [
+      "arxiv"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "a quoted paragraph ends where the quotation ends",
+   "names": {
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ]
+   },
+   "content": "Text.\n\n> One, 2611.01718.\n> Two.\n>\n> Three.\n",
+   "passages": [
+    {
+     "place": "passage",
+     "first": 2,
+     "last": 3,
+     "text": "> One, 2611.01718.\n> Two.",
+     "matched": [
+      "arxiv"
+     ]
+    }
+   ]
+  }
+ ],
+ "cuts": [
+  {
+   "why": "short enough",
+   "text": "One two three.",
+   "at": [
+    0,
+    3
+   ],
+   "max": 20,
+   "cut": "One two three.",
+   "chars": 14
+  },
+  {
+   "why": "cut at a word",
+   "text": "One two three four five.",
+   "at": [
+    0,
+    3
+   ],
+   "max": 12,
+   "cut": "One two",
+   "chars": 24
+  },
+  {
+   "why": "the name late: from a sentence before it",
+   "text": "First of all this. Then the second sentence is here. The name stands here.",
+   "at": [
+    57,
+    61
+   ],
+   "max": 60,
+   "cut": "… Then the second sentence is here. The name stands here.",
+   "chars": 74
+  },
+  {
+   "why": "characters are counted, not their halves",
+   "text": "🪁🪁🪁 kite kite",
+   "at": [
+    7,
+    11
+   ],
+   "max": 8,
+   "cut": "🪁🪁🪁 kite",
+   "chars": 13
+  }
+ ],
+ "histories": [
+  {
+   "why": "MemUse: two notes a day apart, one with a version and one without, the older whole with its last word",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-24T10:00:00Z",
+     "files": {
+      "docs/research/a.md": "# Reading\n\nOpen.\n\nKeepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-25T10:00:00Z",
+     "files": {
+      "docs/research/b.md": "# Later\n\nOpen.\n\n- Keepers, https://arxiv.org/abs/2611.01718v1\n  - still to read\n- another\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 2,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/a.md",
+     "place": "passage",
+     "text": "Keepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.",
+     "chars": 96,
+     "places": 1,
+     "named_on": "2026-12-24T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": {
+     "path": "docs/research/b.md",
+     "place": "passage",
+     "text": "- Keepers, https://arxiv.org/abs/2611.01718v1\n  - still to read",
+     "chars": 63,
+     "places": 1,
+     "named_on": "2026-12-25T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the same notes are not Lín's",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-24T10:00:00Z",
+     "files": {
+      "docs/research/a.md": "# Reading\n\nOpen.\n\nKeepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-25T10:00:00Z",
+     "files": {
+      "docs/research/b.md": "# Later\n\nOpen.\n\n- Keepers, https://arxiv.org/abs/2611.01718v1\n  - still to read\n- another\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "Taylor: the path in one note's header gives its title; a list that says 'chapters 6-10' is not one",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Knots and Strings - Ada Vane/chapter-06-what-is-involved-in-a-knot.md": "# Chapter 6. What Is Involved in a Knot\n\nText.\n",
+      "docs/reference/Knots and Strings - Ada Vane/chapter-07-other.md": "# Seven\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-02T10:00:00Z",
+     "files": {
+      "docs/research/old.md": "# Plan\n\nVane, chapters 6-10, is next.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/six.md": "---\nsource: docs/reference/Knots and Strings - Ada Vane/chapter-06-what-is-involved-in-a-knot.md\n---\n# Vane on knots\n\nMy notes.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Knots and Strings - Ada Vane/chapter-06-what-is-involved-in-a-knot.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "title",
+     "path"
+    ],
+    "oldest": {
+     "path": "docs/research/six.md",
+     "place": "header",
+     "text": "Vane on knots",
+     "chars": 13,
+     "places": 1,
+     "named_on": "2026-12-03T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "Taylor again, by the title as it is written",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Knots and Strings - Ada Vane/chapter-06-what-is-involved-in-a-knot.md": "# Chapter 6. What Is Involved in a Knot\n\nText.\n",
+      "docs/reference/Knots and Strings - Ada Vane/chapter-07-other.md": "# Seven\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/t.md": "Open.\n\nOn *what is involved in a knot?* I wrote nothing.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/c.md": "Open.\n\nSee Chapter 6: What is involved in a knot.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Knots and Strings - Ada Vane/chapter-06-what-is-involved-in-a-knot.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "title",
+     "path"
+    ],
+    "oldest": {
+     "path": "docs/research/c.md",
+     "place": "passage",
+     "text": "See Chapter 6: What is involved in a knot.",
+     "chars": 42,
+     "places": 1,
+     "named_on": "2026-12-06T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "Ezra & Mishali: a list with only the surnames, and a page that failed to open, known by its search title",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/list.md": "# List\n\n- Vane & Orrin, next\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "addresses": [
+     "press.example/x/1"
+    ],
+    "titles": [
+     "Remembering on Purpose: How Agents Use What They Keep"
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a correction beside the old passage: the old passage, with the section's later day",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# Map\n\n## Keepers\n\nKeepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.\n\n## Else\n\nx\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-09T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# Map\n\n## Keepers\n\nKeepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.\n\nTaken back: I had read it.\n\n## Else\n\nx\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-11T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# Map\n\n## Keepers\n\nKeepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.\n\nTaken back: I had read it.\n\n## Else\n\nx, and more\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers (2611.01718) is about memory. It asks what an agent keeps.\nI have not opened it: unread.",
+     "chars": 96,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-09T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a link someone else repaired: still hers, from the first day",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nKeepers is worth a second look (see [here](http://old.example/2611.01718)), above all its third part.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-08T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nKeepers is worth a second look (see [here](https://arxiv.org/abs/2611.01718)), above all its third part.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers is worth a second look (see [here](https://arxiv.org/abs/2611.01718)), above all its third part.",
+     "chars": 104,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-08T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else's passage in her file, hers the later: only hers",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-02T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nCC looked it up: 2611.01718 has two versions on the site.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nCC looked it up: 2611.01718 has two versions on the site.\n\nMy own word on 2611.01718 is that it asks too little.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "My own word on 2611.01718 is that it asks too little.",
+     "chars": 53,
+     "places": 1,
+     "named_on": "2026-12-03T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and hers the earlier: only hers",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-02T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nMy own word on 2611.01718 is that it asks too little.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nMy own word on 2611.01718 is that it asks too little.\n\nCC looked it up: 2611.01718 has two versions on the site.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "My own word on 2611.01718 is that it asks too little.",
+     "chars": 53,
+     "places": 1,
+     "named_on": "2026-12-02T10:00:00Z",
+     "changed_on": "2026-12-03T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "two short entries that share the title and the number are two, when one takes the other's place",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\n- *Remembering on Purpose: How Agents Use What They Keep*, 2611.01718. Queue.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-02T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\n- *Remembering on Purpose: How Agents Use What They Keep*, 2611.01718. Done.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "titles": [
+     "Remembering on Purpose: How Agents Use What They Keep"
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- *Remembering on Purpose: How Agents Use What They Keep*, 2611.01718. Done.",
+     "chars": 76,
+     "places": 1,
+     "named_on": "2026-12-02T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a stub its own author expands keeps its first day",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nKeepers, 2611.01718: on memory, unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-07T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nKeepers, 2611.01718: on memory. Now read whole, and I think its question is a good one, though the answer leans on a single long run and says nothing about forgetting.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers, 2611.01718: on memory. Now read whole, and I think its question is a good one, though the answer leans on a single long run and says nothing about forgetting.",
+     "chars": 167,
+     "places": 1,
+     "named_on": "2026-12-01T10:00:00Z",
+     "changed_on": "2026-12-07T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a stub someone else expands is not hers",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nKeepers, 2611.01718: on memory, unread.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-07T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nOpen.\n\nKeepers, 2611.01718: on memory. Now read whole, and I think its question is a good one, though the answer leans on a single long run and says nothing about forgetting.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "several places in one note: the one that changed last, a passage before a heading, and how many",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nMy own word on 2611.01718 is that it asks too little.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# M\n\nMy own word on 2611.01718 is that it asks too little.\n\n## 2611.01718, again\n\nA second look at 2611.01718 today.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "A second look at 2611.01718 today.",
+     "chars": 34,
+     "places": 3,
+     "named_on": "2026-12-01T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a long passage is cut, and its whole length given",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers, 2611.01718. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept. It goes on about what is kept.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 100
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers, 2611.01718. It goes on about what is kept. It goes on about what is kept. It goes on about",
+     "chars": 330,
+     "places": 1,
+     "named_on": "2026-12-01T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a passage taken out and put back in a later commit, another file, and the shelf itself never",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nMy own word on 2611.01718 is that it asks too little.\n",
+      "docs/reference/Shelf log.md": "Open.\n\nMy own word on 2611.01718 is that it asks too little.\n",
+      "notes.md": "Open.\n\nMy own word on 2611.01718 is that it asks too little.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-02T10:00:00Z",
+     "files": {
+      "docs/research/m.md": null
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nMy own word on 2611.01718 is that it asks too little.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "My own word on 2611.01718 is that it asks too little.",
+     "chars": 53,
+     "places": 1,
+     "named_on": "2026-12-03T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else's item nested in hers: still hers, shown with it, and who and when",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - me too\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - me too",
+     "chars": 78,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and not the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - me too\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else's line at the end of her paragraph: shown with it",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\nKi here: I read it last night, and it made me angry for a reason I can't name yet.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers (2611.01718) asks what an agent keeps.\nKi here: I read it last night, and it made me angry for a reason I can't name yet.",
+     "chars": 129,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the same in her last line",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps. Ki here: I read it last night, and it made me angry for a reason I can't name yet.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers (2611.01718) asks what an agent keeps. Ki here: I read it last night, and it made me angry for a reason I can't name yet.",
+     "chars": 129,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a long answer under her bare number: the number is hers",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- 2611.01718\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- 2611.01718\n  - I read it last night, all of it, and the third part is the one to keep\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- 2611.01718\n  - I read it last night, all of it, and the third part is the one to keep",
+     "chars": 87,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and the answer doesn't make it the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- 2611.01718\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- 2611.01718\n  - I read it last night, all of it, and the third part is the one to keep\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else's heading under the title of her note: still hers, and her words",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# On 2611.01718\n\nText.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "# On 2611.01718\n\n## First\n\nText.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "header",
+     "text": "On 2611.01718",
+     "chars": 13,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "an item she nests in her own later: since the first day",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - now read\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - now read",
+     "chars": 80,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-06T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "hers, then someone else's hand, then hers again: as it stands, and it says so",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - me too\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-07T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - me too\n  - now read, both of us\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - me too\n  - now read, both of us",
+     "chars": 103,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-07T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else took words out: as it stands, without them",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps.",
+     "chars": 52,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-06T10:00:00Z",
+     "others": [
+      {
+       "author": "cc",
+       "claude": true,
+       "what": "changed",
+       "at": "2026-12-06T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else strikes it out and ticks it: with the marks",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- ~~Keepers, 2611.01718, is about what an agent keeps; so far unread.~~ ❌\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- ~~Keepers, 2611.01718, is about what an agent keeps; so far unread.~~ ❌",
+     "chars": 73,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-06T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-06T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else adds an address: with it",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread. https://other.example/a-rebuttal\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread. https://other.example/a-rebuttal",
+     "chars": 100,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-06T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-06T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "she takes someone else's item under hers later: as it stands, and it says so",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n- Ki here: I read it last night and was angry.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - Ki here: I read it last night and was angry.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - Ki here: I read it last night and was angry.",
+     "chars": 116,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-06T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "wrote",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "hers nested under someone else's, both naming the source: hers alone",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - Lín: 2611.01718 read in two nights.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Lín: 2611.01718 read in two nights.",
+     "chars": 37,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and the outer one is still the other's, as it stands",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - Lín: 2611.01718 read in two nights.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - Lín: 2611.01718 read in two nights.",
+     "chars": 107,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "lin",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a long sentence put before hers: still hers, shown with it",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKi, before anything else, since it bears on all of what follows below: I was angry the whole night. Keepers (2611.01718) asks what an agent keeps.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Ki, before anything else, since it bears on all of what follows below: I was angry the whole night. Keepers (2611.01718) asks what an agent keeps.",
+     "chars": 146,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "she puts her own words back: nothing of the other's is left in it",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps. Angry.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Keepers (2611.01718) asks what an agent keeps.",
+     "chars": 46,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-06T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a short entry of hers, where another passage holds the same words: hers",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nRead Keepers, arXiv 2611.01718, in May.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nRead Keepers, arXiv 2611.01718, in May.\n\n- Keepers, arXiv 2611.01718\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nRead Keepers, arXiv 2611.01718, in May.\n\n- Keepers, arXiv 2611.01718\n  - me too, last night\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, arXiv 2611.01718\n  - me too, last night",
+     "chars": 50,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and the other passage is the other's",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nRead Keepers, arXiv 2611.01718, in May.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nRead Keepers, arXiv 2611.01718, in May.\n\n- Keepers, arXiv 2611.01718\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nRead Keepers, arXiv 2611.01718, in May.\n\n- Keepers, arXiv 2611.01718\n  - me too, last night\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "Read Keepers, arXiv 2611.01718, in May.",
+     "chars": 39,
+     "places": 1,
+     "named_on": "2026-12-03T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "she corrects someone else's sentence, and adds the source later: it says that others wrote in it",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nI read the keepers paper last nihgt and I was angry at every page of it, because it asks nothing.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nI read the keepers paper last night and I was angry at every page of it, because it asks nothing.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nI read the keepers paper last night and I was angry at every page of it, because it asks nothing. (arXiv 2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "I read the keepers paper last night and I was angry at every page of it, because it asks nothing. (arXiv 2611.01718)",
+     "chars": 116,
+     "places": 1,
+     "named_on": "2026-12-06T10:00:00Z",
+     "changed_on": null,
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "wrote",
+       "at": "2026-12-03T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "she breaks someone else's item in two lines, then nests it under hers: the same",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-03T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- I read it last night and I was angry at every page, since it asks nothing of the one who keeps.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- I read it last night and I was angry at every page,\nsince it asks nothing of the one who keeps.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - I read it last night and I was angry at every page,\n    since it asks nothing of the one who keeps.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- Keepers, 2611.01718, is about what an agent keeps; so far unread.\n  - I read it last night and I was angry at every page,\n    since it asks nothing of the one who keeps.",
+     "chars": 171,
+     "places": 1,
+     "named_on": "2026-12-06T10:00:00Z",
+     "changed_on": null,
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "wrote",
+       "at": "2026-12-03T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "two short entries with one link are two, when one takes the other's place",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [Keepers](https://arxiv.org/abs/2611.01718), for you\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [Keepers](https://arxiv.org/abs/2611.01718), read in May\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [Keepers](https://arxiv.org/abs/2611.01718), read in May",
+     "chars": 58,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and the one that is gone is nobody's",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [Keepers](https://arxiv.org/abs/2611.01718), for you\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [Keepers](https://arxiv.org/abs/2611.01718), read in May\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else ticks an entry that is only a title and its link: still hers",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)",
+     "chars": 78,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else ticks an entry that is only a title and its link, and it isn't the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else adds words after such an entry: shown with them",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718): the third part above all\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718): the third part above all",
+     "chars": 100,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else adds words after such an entry, and it isn't the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718): the third part above all\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the same of a number alone",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- 2611.01718\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] 2611.01718, read\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [x] 2611.01718, read",
+     "chars": 22,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the same of a number alone, and it isn't the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- 2611.01718\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] 2611.01718, read\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else ticks such an entry and writes a paragraph of their own, at once: the paragraph is theirs",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n\nI read [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718) last night and I was angry at every page of it.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "I read [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718) last night and I was angry at every page of it.",
+     "chars": 127,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and the entry stays hers",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n\nI read [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718) last night and I was angry at every page of it.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)",
+     "chars": 78,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else unticks it: still hers",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [ ] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [ ] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)",
+     "chars": 78,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else unticks it: not the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [ ] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else takes the box away: still hers",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)",
+     "chars": 74,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else takes the box away: not the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else puts words before it: still hers",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] For the winter: [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv",
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "- [x] For the winter: [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)",
+     "chars": 94,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": "2026-12-05T10:00:00Z",
+     "others": [
+      {
+       "author": "ki",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-05T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "someone else puts words before it: not the other's",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n- [x] For the winter: [What a memory keeps when nobody asks](https://arxiv.org/abs/2611.01718)\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600,
+    "titles": [
+     "What a memory keeps when nobody asks"
+    ]
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "she adds the source to someone else's sentence: hers, and it says that others wrote in it",
+   "commits": [
+    {
+     "who": "lin",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nWhat an agent keeps is the question I come back to most this winter.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nWhat an agent keeps is the question I come back to most this winter. See 2611.01718.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "What an agent keeps is the question I come back to most this winter. See 2611.01718.",
+     "chars": 84,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": [
+      {
+       "author": "lin",
+       "claude": false,
+       "what": "wrote",
+       "at": "2026-12-04T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a bare number in the place of someone else's passage is not theirs",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nKeepers (2611.01718) asks what an agent keeps.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\n2611.01718\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "lin",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "2611.01718",
+     "chars": 10,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a note she wrote seconds ago, in the turn that asks, is not a note yet",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-20T10:00:07Z",
+     "files": {
+      "docs/research/k.md": "# Notes on Keepers\n\nOn Keepers (2611.01718), opened now.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "as_of": "2026-12-20T10:00:00Z",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "beside an older one, only the older counts",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-10T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers, 2611.01718: to read before the winter ends.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-20T10:00:07Z",
+     "files": {
+      "docs/research/k.md": "# Notes on Keepers\n\nOn Keepers (2611.01718), opened now.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "as_of": "2026-12-20T10:00:00Z",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/o.md",
+     "place": "passage",
+     "text": "Keepers, 2611.01718: to read before the winter ends.",
+     "chars": 52,
+     "places": 1,
+     "named_on": "2026-12-10T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "an older note she adds to in this turn counts with what it held before",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-10T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers, 2611.01718: to read before the winter ends.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-20T10:00:07Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers, 2611.01718: to read before the winter ends. Opened today.\n\nAnd 2611.01718 once more.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "as_of": "2026-12-20T10:00:00Z",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/o.md",
+     "place": "passage",
+     "text": "Keepers, 2611.01718: to read before the winter ends.",
+     "chars": 52,
+     "places": 1,
+     "named_on": "2026-12-10T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "and one she takes the name out of in this turn still counts",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-10T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers, 2611.01718: to read before the winter ends.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-20T10:00:07Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nNothing now.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "as_of": "2026-12-20T10:00:00Z",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/o.md",
+     "place": "passage",
+     "text": "Keepers, 2611.01718: to read before the winter ends.",
+     "chars": 52,
+     "places": 1,
+     "named_on": "2026-12-10T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "an older note that names it only since this turn doesn't count",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-10T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-20T10:00:07Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers, 2611.01718: to read before the winter ends.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "as_of": "2026-12-20T10:00:00Z",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "two others changed her passage, one of them twice: each once, on the newest day",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-10T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers, 2611.01718: to read before the winter ends.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-11T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers (Vane 2026), 2611.01718: to read before the winter ends.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-12T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers (Vane 2026), 2611.01718: to read before the winter ends. I have it.\n"
+     }
+    },
+    {
+     "who": "cc",
+     "at": "2026-12-13T10:00:00Z",
+     "files": {
+      "docs/research/o.md": "Open.\n\nKeepers (Vane, 2026; retracted), 2611.01718: to read before the winter ends. I have it.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/o.md",
+     "place": "passage",
+     "text": "Keepers (Vane, 2026; retracted), 2611.01718: to read before the winter ends. I have it.",
+     "chars": 87,
+     "places": 1,
+     "named_on": "2026-12-10T10:00:00Z",
+     "changed_on": "2026-12-13T10:00:00Z",
+     "others": [
+      {
+       "author": "lin",
+       "claude": false,
+       "what": "changed",
+       "at": "2026-12-12T10:00:00Z"
+      },
+      {
+       "author": "cc",
+       "claude": true,
+       "what": "changed",
+       "at": "2026-12-13T10:00:00Z"
+      }
+     ]
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a chapter none of her notes names, and one that names the book: the book's",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Harbours of the Slow North - Ada Vane/00-index.md": "# Harbours of the Slow North — Index\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md": "---\nbook: \"The Harbours Lectures: On Slow Water\"\n---\n# Harey\n\nText.\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md": "# What the tide leaves behind\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/summary.md": "# Summary\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/b.md": "Open.\n\nNext on my list is *Harbours of the Slow North*, slowly.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/h.md": "Open.\n\nHarey is a word I dreamt.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/b.md",
+     "place": "passage",
+     "text": "Next on my list is *Harbours of the Slow North*, slowly.",
+     "chars": 56,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a note that names the chapter by its path: only that one",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Harbours of the Slow North - Ada Vane/00-index.md": "# Harbours of the Slow North — Index\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md": "---\nbook: \"The Harbours Lectures: On Slow Water\"\n---\n# Harey\n\nText.\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md": "# What the tide leaves behind\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/b.md": "Open.\n\nNext on my list is *Harbours of the Slow North*, slowly.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-07T10:00:00Z",
+     "files": {
+      "docs/research/c.md": "Open.\n\nReading [this](../../docs/reference/Harbours%20of%20the%20Slow%20North%20-%20Ada%20Vane/05-harey.md) now.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "path"
+    ],
+    "oldest": {
+     "path": "docs/research/c.md",
+     "place": "passage",
+     "text": "Reading [this](../../docs/reference/Harbours%20of%20the%20Slow%20North%20-%20Ada%20Vane/05-harey.md) now.",
+     "chars": 105,
+     "places": 1,
+     "named_on": "2026-12-07T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a chapter's title under four words never matches by itself",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Harbours of the Slow North - Ada Vane/00-index.md": "# Harbours of the Slow North — Index\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md": "---\nbook: \"The Harbours Lectures: On Slow Water\"\n---\n# Harey\n\nText.\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md": "# What the tide leaves behind\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/h.md": "Open.\n\nHarey is a word I dreamt.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the book by its folder's path, in a link to another chapter, and by the title its chapters give",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Harbours of the Slow North - Ada Vane/00-index.md": "# Harbours of the Slow North — Index\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md": "---\nbook: \"The Harbours Lectures: On Slow Water\"\n---\n# Harey\n\nText.\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md": "# What the tide leaves behind\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/l.md": "Open.\n\nRead `docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md` twice.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-08T10:00:00Z",
+     "files": {
+      "docs/research/m.md": "Open.\n\nThe Harbours Lectures: On Slow Water, at last.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 2,
+    "partial": false,
+    "matched": [
+     "title",
+     "path"
+    ],
+    "oldest": {
+     "path": "docs/research/l.md",
+     "place": "passage",
+     "text": "Read `docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md` twice.",
+     "chars": 100,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": {
+     "path": "docs/research/m.md",
+     "place": "passage",
+     "text": "The Harbours Lectures: On Slow Water, at last.",
+     "chars": 46,
+     "places": 1,
+     "named_on": "2026-12-08T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the other's note names the chapter, hers the book: hers, and the book's",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Harbours of the Slow North - Ada Vane/00-index.md": "# Harbours of the Slow North — Index\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md": "---\nbook: \"The Harbours Lectures: On Slow Water\"\n---\n# Harey\n\nText.\n",
+      "docs/reference/Harbours of the Slow North - Ada Vane/06-what-the-tide-leaves-behind.md": "# What the tide leaves behind\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/b.md": "Open.\n\nNext on my list is *Harbours of the Slow North*, slowly.\n"
+     }
+    },
+    {
+     "who": "lin",
+     "at": "2026-12-07T10:00:00Z",
+     "files": {
+      "docs/research/c.md": "Open.\n\nReading `docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md`.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Harbours of the Slow North - Ada Vane/05-harey.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "title"
+    ],
+    "oldest": {
+     "path": "docs/research/b.md",
+     "place": "passage",
+     "text": "Next on my list is *Harbours of the Slow North*, slowly.",
+     "chars": 56,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a folder of separate papers is no book",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Papers for the Long Winter - 2026-10/01_Vane_On-Kites.md": "# On kites\n",
+      "docs/reference/Papers for the Long Winter - 2026-10/orrin-2026-on-snow.md": "# On snow\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/p.md": "Open.\n\nFrom `docs/reference/Papers for the Long Winter - 2026-10/orrin-2026-on-snow.md`.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Papers for the Long Winter - 2026-10/01_Vane_On-Kites.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "the folder of a book alone (Solaris): this book",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Solaris - Stanislaw Lem (Polish)/05-harey.md": "# Harey\n",
+      "docs/reference/Solaris - Stanislaw Lem (Polish)/06-solarysci.md": "# Solaryści\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/n0.md": "Open.\n\nI read `docs/reference/Solaris - Stanislaw Lem (Polish)/` slowly.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/n1.md": "Open.\n\nSolaris again, and Harey.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Solaris - Stanislaw Lem (Polish)/05-harey.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 1,
+    "partial": false,
+    "matched": [
+     "path"
+    ],
+    "oldest": {
+     "path": "docs/research/n0.md",
+     "place": "passage",
+     "text": "I read `docs/reference/Solaris - Stanislaw Lem (Polish)/` slowly.",
+     "chars": 65,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a folder of one word, by its path with docs/reference/ in front and without; its bare name in a sentence is no name",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Kites/01-one.md": "# One\n",
+      "docs/reference/Kites/02-two.md": "# Two\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/n0.md": "Open.\n\nSee docs/reference/Kites, all of it.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/n1.md": "Open.\n\nFrom `Kites/02-two.md`.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-07T10:00:00Z",
+     "files": {
+      "docs/research/n2.md": "Open.\n\nI dreamt of Kites/birds and of (Kites) too.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Kites/01-one.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 2,
+    "partial": false,
+    "matched": [
+     "path"
+    ],
+    "oldest": {
+     "path": "docs/research/n0.md",
+     "place": "passage",
+     "text": "See docs/reference/Kites, all of it.",
+     "chars": 36,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": {
+     "path": "docs/research/n1.md",
+     "place": "passage",
+     "text": "From `Kites/02-two.md`.",
+     "chars": 23,
+     "places": 1,
+     "named_on": "2026-12-06T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "git": "ok"
+   }
+  },
+  {
+   "why": "a folder beside it whose name begins with the book's is another",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Kites/01-one.md": "# One\n",
+      "docs/reference/Kites/02-two.md": "# Two\n",
+      "docs/reference/Kites - Later Papers/smith.md": "# Smith\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/n0.md": "Open.\n\nRead [this](../reference/Kites - Later Papers/smith.md), and docs/reference/Kites%20-%20Later%20Papers/smith.md.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Kites/01-one.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "book",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "papers whose names hold a number are no book",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Models/gpt-4-report.md": "# G\n",
+      "docs/reference/Models/llama-3-herd.md": "# L\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/n0.md": "Open.\n\nSee docs/reference/Models/gpt-4-report.md now.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Models/llama-3-herd.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  },
+  {
+   "why": "nor a folder with one numbered text among others",
+   "commits": [
+    {
+     "who": "cc",
+     "at": "2026-12-01T10:00:00Z",
+     "files": {
+      "docs/reference/Mixed/01-one.md": "# One\n",
+      "docs/reference/Mixed/vane-on-kites.md": "# V\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/n0.md": "Open.\n\nSee docs/reference/Mixed/vane-on-kites.md now.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "open_path": "docs/reference/Mixed/01-one.md",
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 0,
+    "partial": false,
+    "matched": [],
+    "oldest": null,
+    "latest": null,
+    "git": "ok"
+   }
+  }
+ ]
+}

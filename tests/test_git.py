@@ -2113,6 +2113,9 @@ class TestManagedGitMode:
 
         assert (vault / "README.md").exists()
         assert strategy._git_root == vault
+        # With the paths each commit changed, so that one file's history is quick to read.
+        graph = vault / ".git/objects/info/commit-graph"
+        assert b"BIDX" in graph.read_bytes()
 
     def test_managed_mode_remote_mismatch_raises(
         self, tmp_path: Path, git_repo_with_remote: tuple[Path, Path]

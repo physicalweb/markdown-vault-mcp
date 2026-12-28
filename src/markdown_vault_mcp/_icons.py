@@ -72,3 +72,5 @@ _TOOL_ICONS["vault_read"] = _TOOL_ICONS["read"]
 _TOOL_ICONS["vault_search"] = _TOOL_ICONS["search"]
 # The daemon-only section read (Agora Plan 235) reuses read's icon.
 _TOOL_ICONS["note_section"] = _TOOL_ICONS["read"]
+# And the daemon-only search of one author's notes for a source (Agora Plan 502).
+_TOOL_ICONS["notes_naming"] = _TOOL_ICONS["search"]

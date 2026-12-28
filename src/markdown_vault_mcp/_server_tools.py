@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import ipaddress
 import logging
+import re
 import subprocess
+import time
 from dataclasses import asdict
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
@@ -29,6 +32,7 @@ from markdown_vault_mcp._author_middleware import (
 from markdown_vault_mcp.collection import Collection
 from markdown_vault_mcp.exceptions import EditConflictError
 from markdown_vault_mcp.git import GitWriteStrategy, PullResult, PushResult
+from markdown_vault_mcp.source_names import SourceNames
 from markdown_vault_mcp.types import NOT_TEXT_ATTACHMENT_KINDS
 from markdown_vault_mcp.utils.write_guards import check_placeholder_body
 
@@ -49,6 +53,20 @@ _ALLOWED_FETCH_SCHEMES = frozenset({"http", "https"})
 _FETCH_BLOCKED_HOSTNAMES = frozenset(
     {"localhost", "localhost.localdomain", "metadata.google.internal"}
 )
+
+
+#: What ``notes_naming`` takes for a number, and the most names of a kind and characters of one.
+_NAMING_NUMBERS = {
+    "arxiv": re.compile(
+        r"(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})", re.IGNORECASE
+    ),
+    "doi": re.compile(r"10\.\d{4,9}/\S+"),
+    "gutenberg": re.compile(r"\d{1,9}"),
+}
+_NAMING_MAX_NAMES = 20
+_NAMING_MAX_CHARS = 2000
+_INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _is_private_url(url: str) -> bool:
@@ -1314,6 +1332,171 @@ def register_tools(mcp: FastMCP, *, transport: str = "stdio") -> None:
                 "sha": written["sha"],
             }
         return answer
+
+    naming_turn = asyncio.Lock()
+
+    @mcp.tool(
+        icons=_TOOL_ICONS["notes_naming"],
+        annotations={
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    )
+    async def notes_naming(
+        author: str,
+        quote_chars: int,
+        open_path: str | None = None,
+        numbers: list[dict[str, str]] | None = None,
+        addresses: list[str] | None = None,
+        titles: list[str] | None = None,
+        as_of: str | None = None,
+        collection: Collection = Depends(get_collection),
+        ctx: Context = CurrentContext(),
+    ) -> dict[str, Any]:
+        """A daemon read for the Agora source line; not meant for a conversation.
+
+        The Agora daemon calls this while a resident opens a source, to show
+        her which of her own notes already name it (Agora Plan 502). Use
+        'search' to look for notes yourself.
+
+        Reads the notes under docs/, but not the shelf (docs/reference/),
+        and their git history. One lookup runs at a time; another waits for
+        it within its own 2.5 s. A passage is a paragraph,
+        a table row, or a list item with the items nested in it. Whose it is
+        and since when is decided for each passage from the commits; only
+        the author's own passages are counted, dated or quoted.
+
+        Args:
+            author: The persona id whose notes are searched, mapped to her
+                git email by the attribution mapping.
+            quote_chars: The most characters a quoted passage may take
+                (100-4000).
+            open_path: The shelf file being opened (docs/reference/...). Its
+                names are worked out here, and the three below are ignored.
+            numbers: A web page's numbers, each {kind, value}, kind one of
+                "arxiv", "doi", "gutenberg" (an arXiv number without its
+                version).
+            addresses: Its addresses, without the scheme, "www." and a last
+                slash.
+            titles: Its titles, as they may stand in a note.
+            as_of: An instant (as 2026-12-28T10:00:00Z): the notes are read,
+                dated and counted as they stood then. The daemon gives the
+                moment the turn began, so that what the author wrote in this
+                turn is left out. Without it, as they stand now.
+
+        Returns:
+            of ("source"; or "book" when open_path is one of the numbered
+            files of a book, none of the author's notes names it, and the
+            rest of the answer is about the notes that name the book, by its
+            folder or title), count (notes with a passage of the author's
+            that names the source), partial (some could not be dated within 2.5 s, or not
+            at all), matched (what they were found by: "arxiv", "doi",
+            "gutenberg", "address", "title", "path"), oldest and latest (by
+            the day of first naming; latest is null when there is one), and
+            git ("ok", or "no_git" with nothing found when the history
+            cannot be read: no repository, a shallow clone). Each note:
+            path, place ("passage", "header" or "heading"), text (the
+            passage, cut to quote_chars; the title for a header), chars (its
+            whole length), places (how many of the author's passages in the
+            note name it), named_on (when the note first named it),
+            changed_on (when the passage's section last changed, if on a
+            later day, or null) and others (who else has words in the
+            passage, by day: author, a persona id or null; claude, whether
+            the commit names Claude as an author, since CC may commit from
+            another's address; what, "changed" for a change to the passage
+            or "wrote" for words the author took into it; at, the newest
+            day of that). The text is always the passage as it stands.
+
+        Raises:
+            ToolError: If quote_chars is outside 100-4000, a number is not
+                one of its kind, as_of is no such instant, there are more
+                than 20 names of a kind or one is over 2000 characters or
+                has a control character, or no email is mapped to the
+                author.
+        """
+        from markdown_vault_mcp.notes_naming import TIME_LIMIT_S
+
+        deadline = time.monotonic() + TIME_LIMIT_S
+        if not 100 <= quote_chars <= 4000:
+            raise ToolError(f"quote_chars must be 100-4000, got {quote_chars}")
+        pairs = [(n.get("kind", ""), n.get("value", "")) for n in numbers or []]
+        if any(
+            k not in _NAMING_NUMBERS or not _NAMING_NUMBERS[k].fullmatch(v)
+            for k, v in pairs
+        ):
+            raise ToolError(
+                "each number needs a kind (arxiv, doi, gutenberg) and a value of it"
+            )
+        given = [
+            [v for _, v in pairs],
+            addresses or [],
+            titles or [],
+            [open_path or ""],
+        ]
+        if any(
+            len(names) > _NAMING_MAX_NAMES
+            or any(len(n) > _NAMING_MAX_CHARS or _CONTROL.search(n) for n in names)
+            for names in given
+        ):
+            raise ToolError(
+                f"at most {_NAMING_MAX_NAMES} names of a kind, each of at most "
+                f"{_NAMING_MAX_CHARS} characters and without control characters"
+            )
+        if as_of is not None and not _INSTANT.fullmatch(as_of):
+            raise ToolError("as_of must be an instant such as 2026-12-28T10:00:00Z")
+        config: CollectionConfig | None = ctx.lifespan_context.get("config")
+        emails = participant_emails(
+            config.git_author_mapping_path if config is not None else None
+        )
+        email = email_for_participant(emails, author)
+        if email is None:
+            raise ToolError("no git email is mapped to this author")
+        names = SourceNames(
+            numbers=tuple(pairs),
+            addresses=tuple(a for a in addresses or [] if a.strip()),
+            titles=tuple(t for t in titles or [] if t.strip()),
+        )
+        # One at a time: the threads and the core are the other tools' too.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                naming_turn.acquire(), max(0.0, deadline - time.monotonic())
+            )
+            lookup = asyncio.ensure_future(
+                asyncio.to_thread(
+                    collection.notes_naming,
+                    author_email=email,
+                    open_path=open_path,
+                    names=names,
+                    quote_chars=quote_chars,
+                    as_of=as_of,
+                    time_limit_s=deadline - time.monotonic(),
+                )
+            )
+            # A caller that has gone away leaves its thread running: the next waits for that.
+            lookup.add_done_callback(lambda _: naming_turn.release())
+            answer = await asyncio.shield(lookup)
+            for note in (answer["oldest"], answer["latest"]):
+                if note is not None:
+                    note["others"] = [
+                        {
+                            "author": participant_for_email(emails, o["author_email"]),
+                            "claude": o["by_claude"],
+                            "what": o["what"],
+                            "at": o["at"],
+                        }
+                        for o in note["others"]
+                    ]
+            return answer
+        return {
+            "of": "source",
+            "count": 0,
+            "partial": True,
+            "matched": [],
+            "oldest": None,
+            "latest": None,
+            "git": "ok",
+        }
 
     @mcp.tool(
         icons=_TOOL_ICONS["get_diff"],
