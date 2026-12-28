@@ -224,6 +224,79 @@ def _day(n: int) -> str:
 NOTE = "docs/research/map.md"
 
 
+@pytest.mark.parametrize(
+    ("title", "said"),
+    [
+        ("The kites of March", "> The ***kites***\n> of\n> March"),
+        ("The kites of March", "THE KITES™ OF… MARCH"),
+        ("Zoë's 7 grey kites", "zoe\u2019s 007 grey kites"),
+        ("The field of kites", "field notes\n\nThe \ufb01eld of kites"),
+        (
+            "Scientific findings of a field",
+            "Scienti\ufb01c \ufb01ndings of a \ufb01eld today",
+        ),
+        ("The kites of March", "| The kites of " + " " * 5000 + "| March |"),
+        ("Of \u03f9\u03f9 and kites", "of \u03f9\u03f9 and kites"),
+        ("Kites 0 0 1", "kites 00 0 001"),
+        ("The ΟΔΟΣ of kites", "the ΟΔΟΣ\u00ad of kites"),
+        ("Kites \u00bd of March", "kites \u00bd of march"),
+        ("Über kühle Äpfel", "uber ku\u0308hle A\u0308pfel"),
+    ],
+)
+def test_the_quick_look_does_not_pass_over_a_title(title: str, said: str) -> None:
+    """The quick look at a whole note finds what the word-by-word one does, whatever stands between."""
+    matcher = NameMatcher(SourceNames(titles=(title,)))
+    long = "Scientific findings vary: kites and fields, one march.\n\n" * 200
+    for text in (said, long + said + "\n\n" + long):
+        assert matcher.matches_in(said)
+        assert matcher.may_name(text)
+        assert named_passages(text, matcher)
+    assert not matcher.may_name(long)
+
+
+def test_a_title_without_a_letter_is_looked_for_on_each_line() -> None:
+    """Its words are folded to nothing that could be looked for."""
+    title = "\uff9e \uff9e \uff9e \uff9e"
+    matcher = NameMatcher(SourceNames(titles=(title,)))
+    assert matcher.lines_worth_reading(f"One.\n\n{title}\n") == {0, 1, 2}
+    assert [p.first for p in named_passages(f"One.\n\n{title}\n", matcher)] == [2]
+
+
+def test_no_title_makes_the_quick_look_slow() -> None:
+    """Titles of zeros and of signs that are no letters, and texts with long runs of what may stand between."""
+    titles = ("0 " * 11 + "1", "007 0 kites of 0", "\u037a " * 4 + "kites")
+    matcher = NameMatcher(SourceNames(titles=titles))
+    for text in (
+        "commit 1" + "0" * 100_000 + " is none",
+        "0 " * 50_000,
+        "\u03b9" + " " * 100_000 + "x",
+        "kites" + " " * 100_000 + "x",
+    ):
+        t = time.monotonic()
+        matcher.may_name(text)
+        named_passages(text, matcher)
+        assert time.monotonic() - t < 2
+
+
+def test_the_quick_look_finds_a_number_an_address_and_a_path() -> None:
+    """Their parts, in their order, on one line."""
+    names = SourceNames(
+        numbers=(("arxiv", "2611.01718"),),
+        addresses=("example.org/a-b/c",),
+        paths=("reference/Kites of Málaga/02-wind", "reference/\u0130zmir/03-sea"),
+    )
+    for said in (
+        "see 2611.01718v2",
+        "(https://www.example.org/A-B/c)",
+        "docs/reference/Kites%20of%20M%C3%A1laga/02-wind.md",
+        "docs/reference/%C4%B0zmir/03-sea.md",
+    ):
+        text = f"One.\n\nTwo.\n\n- {said}\n"
+        assert NameMatcher(names).may_name(text)
+        assert NameMatcher(names).lines_worth_reading(text) == {4}
+    assert not NameMatcher(names).may_name("01718 and 2611\nexample.org\n02 kites")
+
+
 def test_a_renamed_file_is_followed(repo: Path) -> None:
     body = "# Map\n\n" + "A line that stays.\n\n" * 20
     _commit(repo, "ki", _day(1), {"docs/old/first.md": f"{body}{HERS}\n"})

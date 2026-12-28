@@ -600,7 +600,13 @@ def _notes_of(
         with git.note_texts(root, deadline) as read:
             found: dict[str, tuple[str, str]] = {}
             for path in git.notes_with(
-                root, matcher.grep_terms(), NOTES_DIR, SHELF_DIR, at, deadline
+                root,
+                matcher.grep_terms(),
+                matcher.may_name,
+                NOTES_DIR,
+                SHELF_DIR,
+                at,
+                deadline,
             ):
                 note = read(f"{at}:{path}")
                 try:

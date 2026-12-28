@@ -2623,16 +2623,18 @@ class GitWriteStrategy:
         self,
         git_root: Path,
         terms: list[tuple[str, ...]],
+        may_name: Callable[[str], bool],
         folder: str,
         without: str,
         at: str,
         deadline: float,
     ) -> list[str]:
-        """Return the Markdown files under *folder*, but not under *without*, that may have held all of any one of *terms* at the commit *at*.
+        """Return the Markdown files under *folder*, but not under *without*, that may have held all of any one of *terms* at the commit *at*, and passed *may_name*.
 
         One ``git grep`` over the files on disk (fixed strings, in any case)
         for one word of each term; the rest of a term is looked for in the
-        files it finds.  A file changed since *at* is always among them.
+        files it finds, and *may_name* asked of the text of those that have
+        it.  A file changed since *at* is always among them.
 
         Raises:
             RuntimeError: If git fails, which must not read as "no note".
@@ -2652,15 +2654,18 @@ class GitWriteStrategy:
             )
             if out is None:
                 raise RuntimeError("git grep failed")
-            low = [tuple(w.lower().encode() for w in t) for t in wanted]
+            low = [tuple(w.lower() for w in t) for t in wanted]
             for path in filter(None, out.split("\0")):
+                if time.monotonic() > deadline:
+                    raise TimeoutError
                 try:
-                    text = (git_root / path).read_bytes()
+                    data = (git_root / path).read_bytes()
                 except OSError:
                     continue
+                text = data.decode("utf-8", errors="replace")
                 # Lowercased as text: an accented capital is no ASCII byte.
-                held = text.decode("utf-8", errors="replace").lower().encode()
-                if any(all(w in held for w in t) for t in low):
+                held = text.lower()
+                if any(all(w in held for w in t) for t in low) and may_name(text):
                     found.add(path)
             changed = self._read_until(
                 git_root,

@@ -18,7 +18,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import TYPE_CHECKING
 from urllib.parse import quote
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
 
 #: A title or a file name counts from this many words.
 TITLE_MIN_WORDS = 4
@@ -31,6 +36,7 @@ _SITE_NAME_MAX_WORDS = 3
 _MARKS = "\u0300-\u036f"
 _WORD = re.compile(rf"(?:[^\W_]|['’{_MARKS}])+")  # noqa: RUF001 — a curly apostrophe is meant
 _DROPPED = re.compile(rf"[{_MARKS}'’]")  # noqa: RUF001
+_ASCII = bytes(range(128))
 _ZEROS = re.compile(r"^0+(?=\d+$)")
 
 
@@ -78,19 +84,42 @@ class Match:
     end: int = field(compare=False)
 
 
+@lru_cache(maxsize=4096)
+def _folded_sign(c: str) -> str:
+    """Return one character as ``_folded`` has it: a sign between words stays one, where "™" would become letters."""
+    folded = unicodedata.normalize("NFKD", c)
+    if folded != c and not _WORD.match(c):
+        return " "
+    return _DROPPED.sub("", folded)
+
+
 def _folded(text: str) -> str:
-    """Return *text* with its letters as ``words_with_places`` compares them."""
+    """Return *text* with its letters as ``words_with_places`` compares them, line for line."""
     if text.isascii():
         return text.replace("'", "").lower()
-    return _DROPPED.sub("", unicodedata.normalize("NFKD", text)).lower()
+    # By the characters it has beside ASCII, which are few: a pattern would ask at each place.
+    beside = text.encode("utf-8", "surrogatepass").translate(None, _ASCII)
+    for c in set(beside.decode("utf-8", "surrogatepass")):
+        if (folded := _folded_sign(c)) != c:
+            text = text.replace(c, folded)
+    # "Σ" becomes one or the other by what stands beside it.
+    return text.replace("'", "").lower().replace("ς", "σ")  # noqa: RUF001
+
+
+def _compared(word: str) -> str:
+    """Return one word of a text as it is compared."""
+    if word.isascii():
+        folded = word.replace("'", "")
+    else:
+        folded = _DROPPED.sub("", unicodedata.normalize("NFKD", word))
+    return _ZEROS.sub("", folded.lower())
 
 
 def words_with_places(text: str) -> list[Word]:
     """Return the words of *text* as they are compared: lowercase, without accents, apostrophes or leading zeros."""
     out: list[Word] = []
     for m in _WORD.finditer(text):
-        folded = _DROPPED.sub("", unicodedata.normalize("NFKD", m.group()))
-        word = _ZEROS.sub("", folded.lower())
+        word = _compared(m.group())
         if word:
             out.append(Word(word, m.start(), m.end()))
     return out
@@ -98,7 +127,7 @@ def words_with_places(text: str) -> list[Word]:
 
 def words_of(text: str) -> list[str]:
     """Return the words of *text*, without their places."""
-    return [w.word for w in words_with_places(text)]
+    return [w for w in map(_compared, _WORD.findall(text)) if w]
 
 
 _SPACES = re.compile(r"\s+")
@@ -240,6 +269,25 @@ def _searchable(text: str) -> tuple[str, ...]:
     return tuple(sorted(dict.fromkeys(plain or words), key=len, reverse=True)[:2])
 
 
+def _in_folded(words: Sequence[str]) -> re.Pattern[str]:
+    """Return *words* in a row as they stand in a folded text, a number with or without zeros before it.
+
+    It also finds them where a word only begins or ends so.  Each part of the
+    pattern ends where the next can't begin, so no text makes it slow.
+    """
+
+    def one(part: str) -> str:
+        if not part.isdecimal():
+            return re.escape(part)
+        return r"(?<!0)0+" if part == "0" else rf"(?<!0)0*{part}"
+
+    # A word may be folded to one with a sign in it ("½"), or to nothing else.
+    parts = re.findall(r"[^\W_]+", " ".join(words).replace("ς", "σ"))  # noqa: RUF001
+    if not parts:  # each line may hold it
+        return re.compile(r"^(?!\Z)", re.MULTILINE)
+    return re.compile(r"[\W_]+".join(map(one, parts)))
+
+
 class NameMatcher:
     """The names of one source, made ready to be looked for in many texts."""
 
@@ -270,8 +318,17 @@ class NameMatcher:
             for w in words_of(text)
         )
 
-        self._rarest_first = [
-            sorted(set(words), key=len, reverse=True) for _, words in self._sequences
+        #: Each title as it stands in a folded text.
+        self._folded_titles = [_in_folded(words) for _, words in self._sequences]
+        #: The letters and digits of each other name, in their order: all on one line.
+        self._parts = [
+            parts
+            for v in (
+                *(v for _, v in names.numbers),
+                *names.addresses,
+                *(p.removeprefix("reference/") for p in names.paths),
+            )
+            if (parts := [w.lower() for w in re.findall(r"[A-Za-z0-9]+", v)])
         ]
 
     def grep_terms(self) -> list[tuple[str, ...]]:
@@ -292,6 +349,29 @@ class NameMatcher:
             terms.append(_searchable(text))
         return list(dict.fromkeys(terms))
 
+    def may_name(self, text: str) -> bool:
+        """Say cheaply whether a note with this *text* may name the source; never no when it does."""
+        return bool(self.lines_worth_reading(text))
+
+    def _starts_of_parts(self, text: str) -> Iterator[int]:
+        """Yield where the lines begin that hold all parts of a number, an address or a path; *text* is folded."""
+        for parts in self._parts:
+            rarest = max(parts, key=len)
+            at = text.find(rarest)
+            while at >= 0:
+                first = text.rfind("\n", 0, at) + 1
+                end = text.find("\n", at)
+                end = len(text) if end < 0 else end
+                k = first
+                for part in parts:
+                    k = text.find(part, k, end)
+                    if k < 0:
+                        break
+                    k += len(part)
+                else:
+                    yield first
+                at = text.find(rarest, end)
+
     def matches_in(self, text: str) -> list[Match]:
         """Return the first place *text* says each of the names, by position."""
         out: list[Match] = []
@@ -301,7 +381,7 @@ class NameMatcher:
             m = pattern.search(text)
             if m:
                 out.append(Match(kind, m.start(), m.end()))
-        if self._sequences and self._may_hold_a_title(text):
+        if self._sequences and self._may_hold_a_title(_folded(text)):
             words = words_with_places(text)
             plain = [w.word for w in words]
             for kind, want in self._sequences:
@@ -313,43 +393,26 @@ class NameMatcher:
         return sorted(out, key=lambda m: (m.start, m.end))
 
     def lines_worth_reading(self, text: str) -> set[int]:
-        """Return the numbers of the lines that hold the rarest part of one of the names.
+        """Return the numbers of the lines on which one of the names may begin.
 
         A passage that names the source has such a line in it.  This is much
         cheaper than looking for the names, and most of a long note has none.
         """
         folded = _folded(text)
-        rare = [
-            *(
-                max(re.findall(r"[a-z0-9]+", v.lower()), key=len, default="")
-                for v in (
-                    *(v for _, v in self.names.numbers),
-                    *self.names.addresses,
-                    *(p.removeprefix("reference/") for p in self.names.paths),
-                )
-            ),
-            *(
-                words[0]
-                for words in self._rarest_first
-                if all(word in folded for word in words)
-            ),
-        ]
-        rare = [part for part in dict.fromkeys(rare) if part in folded]
-        if not rare:
-            return set()
-        return {
-            k
-            for k, line in enumerate(folded.split("\n"))
-            if any(part in line for part in rare)
-        }
+        starts = set(self._starts_of_parts(folded))
+        for title in self._folded_titles:
+            m = title.search(folded)
+            while m:
+                starts.add(m.start())
+                m = title.search(folded, m.start() + 1)
+        lines: set[int] = set()
+        line = at = 0
+        for start in sorted(starts):
+            line += folded.count("\n", at, start)
+            at = start
+            lines.add(line)
+        return lines
 
-    def _may_hold_a_title(self, text: str) -> bool:
-        """Say cheaply whether splitting *text* into words is worth it: most of a long note is not.
-
-        The whole text is folded as its words would be; a title whose words
-        are not all somewhere in it cannot be there.
-        """
-        folded = _folded(text)
-        return any(
-            all(word in folded for word in words) for words in self._rarest_first
-        )
+    def _may_hold_a_title(self, folded: str) -> bool:
+        """Say cheaply whether splitting a text into words is worth it: most of a long note is not."""
+        return any(title.search(folded) for title in self._folded_titles)

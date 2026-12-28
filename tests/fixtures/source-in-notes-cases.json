@@ -4161,6 +4161,71 @@
     "latest": null,
     "git": "ok"
    }
+  },
+  {
+   "why": "two notes, one with the arXiv number's version and one without: both",
+   "commits": [
+    {
+     "who": "ki",
+     "at": "2026-12-04T10:00:00Z",
+     "files": {
+      "docs/research/a.md": "Open.\n\nKeepers, 2611.01718: I have not opened it.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-05T10:00:00Z",
+     "files": {
+      "docs/research/b.md": "Open.\n\nKeepers, https://arxiv.org/abs/2611.01718v1, read to its fourth part.\n"
+     }
+    },
+    {
+     "who": "ki",
+     "at": "2026-12-06T10:00:00Z",
+     "files": {
+      "docs/research/c.md": "Open.\n\nAnother paper, 2611.017180v1, and 12611.01718.\n"
+     }
+    }
+   ],
+   "ask": {
+    "author": "ki",
+    "numbers": [
+     {
+      "kind": "arxiv",
+      "value": "2611.01718"
+     }
+    ],
+    "quote_chars": 600
+   },
+   "answer": {
+    "of": "source",
+    "count": 2,
+    "partial": false,
+    "matched": [
+     "arxiv"
+    ],
+    "oldest": {
+     "path": "docs/research/a.md",
+     "place": "passage",
+     "text": "Keepers, 2611.01718: I have not opened it.",
+     "chars": 42,
+     "places": 1,
+     "named_on": "2026-12-04T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "latest": {
+     "path": "docs/research/b.md",
+     "place": "passage",
+     "text": "Keepers, https://arxiv.org/abs/2611.01718v1, read to its fourth part.",
+     "chars": 69,
+     "places": 1,
+     "named_on": "2026-12-05T10:00:00Z",
+     "changed_on": null,
+     "others": []
+    },
+    "git": "ok"
+   }
   }
  ]
 }

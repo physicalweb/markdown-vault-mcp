@@ -65,7 +65,9 @@ class NamedPassage:
 
 
 def _bare(line: str) -> str:
-    return _QUOTE_MARKS.sub("", line).replace("\t", "    ")
+    if ">" in line:  # most lines have none
+        line = _QUOTE_MARKS.sub("", line)
+    return line.replace("\t", "    ")
 
 
 def _indent(line: str) -> int:
@@ -77,7 +79,7 @@ def blocks_of(lines: Sequence[str]) -> list[Block]:
     n = len(lines)
     bare = [_bare(line) for line in lines]
     blank = [not b.strip() for b in bare]
-    quoted = [bool(_QUOTED.match(line)) for line in lines]
+    quoted = [">" in line and bool(_QUOTED.match(line)) for line in lines]
 
     def opens_fence(i: int) -> bool:
         return bool(_FENCE.match(bare[i].lstrip()))
